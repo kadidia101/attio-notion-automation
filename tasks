@@ -126,6 +126,25 @@ def create_notion_item(database_id, properties):
     response.raise_for_status()
     return response.json()
 
+def find_notion_page_by_attio_id(database_id, attio_id):
+    """
+    Queries a Notion database to find a page by its Attio ID.
+    Returns the first matching page, or None if not found.
+    """
+    url = f"https://api.notion.com/v1/databases/{database_id}/query"
+    payload = {
+        "filter": {
+            "property": "Attio ID",
+            "rich_text": {
+                "equals": attio_id
+            }
+        }
+    }
+    response = requests.post(url, headers=HEADERS, json=payload)
+    response.raise_for_status()
+    results = response.json().get("results", [])
+    return results[0] if results else None
+
 def sync_tasks():
     tasks = get_attio_objects("tasks")
     notion_props = get_notion_properties(DATABASES["tasks"])
