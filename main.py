@@ -51,13 +51,6 @@ def get_attio_objects(object_type, limit=100):
     response.raise_for_status()
     data = response.json().get("data", [])
 
-    # ---- DEBUG LINE ----
-    print(f"Attio objects for {object_type}:")
-    for obj in data:
-        print(obj)
-
-    return data
-
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
