@@ -153,10 +153,27 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
+            options = []
+        
             if isinstance(value, list):
-                options = [{"name": str(v)} for v in value]
+                for v in value:
+                    if isinstance(v, dict):
+                        # Attio "option" type
+                        if "option" in v and "title" in v["option"]:
+                            options.append({"name": v["option"]["title"]})
+                        # Attio record-reference type
+                        elif "target_record_id" in v:
+                            options.append({"name": str(v["target_record_id"])})
+                        # Fallback for other dicts with "value"
+                        elif "value" in v:
+                            options.append({"name": str(v["value"])})
+                    else:
+                        # Simple string or number
+                        options.append({"name": str(v)})
             else:
-                options = [{"name": str(value)}]
+                # Single value
+                options.append({"name": str(value)})
+        
             properties[prop_name] = {"multi_select": options}
 
         elif prop_type == "number":
