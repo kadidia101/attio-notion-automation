@@ -65,47 +65,49 @@ def get_notion_properties(database_id):
 
 def build_notion_properties(attio_obj, notion_props):
     properties = {}
-    missing_fields = []
-
+    
     # Attio ID
     attio_id = attio_obj.get("id")
-    if "Attio ID" in notion_props:
+    if "Attio ID" in notion_props and attio_id:
         properties["Attio ID"] = {"rich_text": [{"text": {"content": str(attio_id)}}]}
 
-    # Top-level fields
+    # Top-level name
     name = attio_obj.get("name")
     if "Deal" in notion_props and name:
         properties["Deal"] = {"title": [{"text": {"content": str(name)}}]}
 
-    # Extract values
+    # Values
     vals = attio_obj.get("values", {})
 
     # Created At
-    if "created_at" in vals and vals["created_at"]:
-        created_val = vals["created_at"][0].get("value")
-        if "Created At" in notion_props:
+    created_items = vals.get("created_at", [])
+    if "Created At" in notion_props and created_items:
+        created_val = created_items[0].get("value")
+        if created_val:
             properties["Created At"] = {"date": {"start": str(created_val)}}
 
     # Web URL
-    if "web_url" in vals and vals["web_url"]:
-        web_val = vals["web_url"][0].get("value")
-        if "Web URL" in notion_props:
+    web_items = vals.get("web_url", [])
+    if "Web URL" in notion_props and web_items:
+        web_val = web_items[0].get("value")
+        if web_val:
             properties["Web URL"] = {"url": str(web_val)}
 
     # Deal Stage (status)
-    if "status" in vals and vals["status"]:
-        status_title = vals["status"][0]["status"]["title"]
-        if "Deal Stage" in notion_props:
-            properties["Deal Stage"] = {"select": {"name": status_title}}
+    status_items = vals.get("status", [])
+    if "Deal Stage" in notion_props and status_items:
+        status_dict = status_items[0].get("status")
+        if status_dict and "title" in status_dict:
+            properties["Deal Stage"] = {"select": {"name": status_dict["title"]}}
 
     # Deal Value
-    if "value" in vals and vals["value"]:
-        value_num = vals["value"][0].get("value")
-        if "Deal Value" in notion_props:
-            try:
-                properties["Deal Value"] = {"number": float(value_num)}
-            except:
-                pass
+    value_items = vals.get("value", [])
+    if "Deal Value" in notion_props and value_items:
+        value_val = value_items[0].get("value")
+        try:
+            properties["Deal Value"] = {"number": float(value_val)}
+        except:
+            pass
 
     return properties
 
