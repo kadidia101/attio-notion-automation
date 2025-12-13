@@ -70,55 +70,65 @@ def truncate_text(text, max_length=2000):
     return text[:max_length]
 
 def build_notion_properties(attio_obj, notion_props):
+    """
+    Build Notion properties from a single Attio deal object.
+    Extracts top-level fields and fields inside `values`.
+    """
     properties = {}
     missing_fields = []
 
-    for key, value in attio_obj.items():
-        if value is None or key == "id":
+    # ---- Top-level fields ----
+    top_fields = ["created_at", "web_url"]
+    for key in top_fields:
+        if key not in attio_obj:
+            continue
+        if key == "created_at":
+            prop_name = "Created At"
+            prop_type = notion_props.get(prop_name)
+            properties[prop_name] = {"date": {"start": str(attio_obj[key])}}
+        elif key == "web_url":
+            prop_name = "Website"
+            prop_type = notion_props.get(prop_name)
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(attio_obj[key])}}]}
+
+    # ---- Values fields ----
+    for v in attio_obj.get("values", []):
+        field = v.get("name")
+        val = v.get("value")
+        if field not in FIELD_MAPPING_DEALS:
             continue
 
-        prop_name = FIELD_MAPPING_DEALS.get(key, key)
-        if prop_name not in notion_props:
-            missing_fields.append(key)
+        prop_name = FIELD_MAPPING_DEALS[field]
+        prop_type = notion_props.get(prop_name)
+
+        if val is None:
             continue
 
-        prop_type = notion_props[prop_name]
+        # --- Map types ---
+        if prop_type == "title":
+            properties[prop_name] = {"title": [{"text": {"content": str(val)[:2000]}}]}
+        elif prop_type == "rich_text":
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(val)[:2000]}}]}
+        elif prop_type == "number":
+            try:
+                properties[prop_name] = {"number": float(val)}
+            except:
+                print(f"Warning: cannot convert {field} value to number: {val}")
+        elif prop_type == "select":
+            # For stage/status, val may be a dict with title
+            if isinstance(val, dict) and "title" in val:
+                val = val["title"]
+            properties[prop_name] = {"select": {"name": str(val)}}
+        elif prop_type == "date":
+            properties[prop_name] = {"date": {"start": str(val)}}
+        else:
+            # fallback as text
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(val)[:2000]}}]}
 
-        # Map values based on Notion type
-        try:
-            if prop_type == "title":
-                properties[prop_name] = {"title": [{"text": {"content": truncate_text(value)}}]}
-            elif prop_type == "rich_text":
-                properties[prop_name] = {"rich_text": [{"text": {"content": truncate_text(value)}}]}
-            elif prop_type == "select":
-                # Convert dicts to string if necessary
-                if isinstance(value, dict) and "title" in value:
-                    value = value["title"]
-                properties[prop_name] = {"select": {"name": str(value)}}
-            elif prop_type == "number":
-                properties[prop_name] = {"number": float(value)}
-            elif prop_type == "date":
-                if isinstance(value, dict) and "value" in value:
-                    value = value["value"]
-                properties[prop_name] = {"date": {"start": str(value)}}
-            elif prop_type == "url":
-                properties[prop_name] = {"url": str(value)}
-            elif prop_type == "multi_select":
-                # Convert list of strings/dicts to Notion multi_select options
-                options = []
-                if isinstance(value, list):
-                    for v in value:
-                        if isinstance(v, dict):
-                            options.append({"name": str(v.get("title", "Unknown"))})
-                        else:
-                            options.append({"name": str(v)})
-                else:
-                    options = [{"name": str(value)}]
-                properties[prop_name] = {"multi_select": options}
-        except Exception as e:
-            print(f"Skipping field {key}: {e}")
-            continue
-
+    # ---- Debug output ----
+    expected_fields = list(FIELD_MAPPING_DEALS.keys())
+    attio_fields_found = [f.get("name") for f in attio_obj.get("values", [])] + list(attio_obj.keys())
+    missing_fields = [f for f in expected_fields if f not in attio_fields_found]
     if missing_fields:
         print(f"Missing properties in Notion for fields: {missing_fields}")
 
