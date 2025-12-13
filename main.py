@@ -17,14 +17,14 @@ DATABASES = {
 # =========================
 
 FIELD_MAPPING = {
-    "tasks": {
-        "content_plaintext": "Content",
-        "is_completed": "Completed?",  # Notion select
-        "deadline_at": "Due Date",
-        "linked_records": "Linked Records",
-        "created_by_actor": "Created By",
-        "created_at": "Created At"
-    },
+#    "tasks": {
+#        "content_plaintext": "Content",
+#        "is_completed": "Completed?",  # Notion select
+#        "deadline_at": "Due Date",
+#        "linked_records": "Linked Records",
+#        "created_by_actor": "Created By",
+#        "created_at": "Created At"
+#    },
     "companies": {
         "name": "Company",
         "categories": "Categories", #select
