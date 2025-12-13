@@ -204,11 +204,15 @@ def build_notion_properties(attio_obj, notion_props, object_type):
 
 
 def find_notion_page_by_attio_id(database_id, attio_id):
+    if not attio_id:
+        print("WARNING: Attio ID is empty, skipping query")
+        return None
+
     url = f"https://api.notion.com/v1/databases/{database_id}/query"
     payload = {
         "filter": {
             "property": "Attio ID",
-            "rich_text": {"equals": attio_id}
+            "rich_text": {"equals": str(attio_id)}
         }
     }
 
