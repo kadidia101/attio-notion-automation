@@ -102,6 +102,13 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             else:
                 options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
+        elif prop_type == "multi_select" and key == "assignees":
+            if isinstance(value, list):
+                # Extract names from the objects
+                options = [{"name": str(v.get("name", "Unknown"))} for v in value]
+            else:
+                options = [{"name": str(value)}]
+            properties[prop_name] = {"multi_select": options}
         elif prop_type == "select":
             # Handle is_completed mapping
             if key == "is_completed":
