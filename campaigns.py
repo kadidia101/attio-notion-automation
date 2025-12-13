@@ -166,16 +166,36 @@ def create_notion_page(properties):
 # Sync
 # =========================
 def sync_campaigns():
-    campaigns = get_attio_campaigns()
+    campaigns = get_attio_objects("campaigns")
     notion_props = get_notion_properties(DATABASES["campaigns"])
 
-    for c in campaigns:
-        print(f"Processing campaign {c.get('record_id')}")
-        props = build_notion_properties(c, notion_props)
-        if props:
-            create_notion_page(props)
+    print(f"Fetched {len(campaigns)} campaigns from Attio")
+
+    for campaign in campaigns:
+        print(f"\nProcessing campaign {campaign.get('id', 'unknown')}")
+        
+        # Print raw values for debugging
+        print("\n--- Attio values breakdown ---")
+        for v in campaign.get("values", []):
+            if isinstance(v, dict):
+                attr = v.get("attribute", {})
+                print({
+                    "slug": attr.get("slug"),
+                    "type": v.get("attribute_type"),
+                    "value": v.get("value"),
+                    "status": v.get("status"),
+                    "currency_value": v.get("currency_value"),
+                })
+            else:
+                print(v)
+        print("--- end values ---\n")
+
+        # After you see the values, you can then map them:
+        properties = build_notion_properties(campaign, notion_props, "campaigns")
+        if properties:
+            create_notion_item(DATABASES["campaigns"], properties)
         else:
-            print("Skipping — no usable properties")
+            print(f"Skipping campaign {campaign.get('id', 'unknown')} — no matching properties")
 
 # =========================
 # Main
