@@ -152,7 +152,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if key == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
-       elif prop_type == "multi_select":
+        elif prop_type == "multi_select":
             options = []
             if isinstance(value, list):
                 for v in value:
@@ -169,6 +169,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             else:
                 options.append({"name": str(value)})
             properties[prop_name] = {"multi_select": options}
+
 
         elif prop_type == "number":
             try:
