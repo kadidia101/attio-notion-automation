@@ -98,18 +98,33 @@ def build_notion_properties(campaign, notion_props):
     properties = {}
     missing = []
 
-    values = campaign.get("values", {})
+    values_list = campaign.get("values", [])
+
+    # --- Debugging: print all values ---
+    print("\n--- Attio values breakdown ---")
+    for v in values_list:
+        print(v)
+    print("--- end values ---\n")
 
     for slug, notion_name in FIELD_MAPPING_CAMPAIGNS.items():
         value = None
 
-        # top-level fields
+        # 1️⃣ Check top-level
         if slug in campaign:
             value = campaign.get(slug)
 
-        # values-based fields
+        # 2️⃣ Check inside 'values' list
         if value is None:
-            value = extract_value(values, slug)
+            for entry in values_list:
+                if entry.get("attribute_type") and entry.get("name") == slug:
+                    # text/timestamp
+                    if entry.get("attribute_type") in ["text", "timestamp", "url"]:
+                        value = entry.get("value")
+                        break
+                    # status
+                    if entry.get("attribute_type") == "status":
+                        value = entry.get("status", {}).get("title")
+                        break
 
         if value is None:
             missing.append(slug)
@@ -122,21 +137,13 @@ def build_notion_properties(campaign, notion_props):
         prop_type = notion_props[notion_name]
 
         if prop_type == "title":
-            properties[notion_name] = {
-                "title": [{"text": {"content": str(value)[:2000]}}]
-            }
-
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "rich_text":
-            properties[notion_name] = {
-                "rich_text": [{"text": {"content": str(value)[:2000]}}]
-            }
-
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "select":
             properties[notion_name] = {"select": {"name": str(value)}}
-
         elif prop_type == "date":
             properties[notion_name] = {"date": {"start": str(value)}}
-
         elif prop_type == "url":
             if str(value).startswith("http"):
                 properties[notion_name] = {"url": str(value)}
