@@ -98,33 +98,31 @@ def build_notion_properties(campaign, notion_props):
     properties = {}
     missing = []
 
-    values_list = campaign.get("values", [])
+    values = campaign.get("values", {})
 
     # --- Debugging: print all values ---
     print("\n--- Attio values breakdown ---")
-    for v in values_list:
-        print(v)
+    for k, v_list in values.items():
+        print(f"{k} => {v_list}")
     print("--- end values ---\n")
 
     for slug, notion_name in FIELD_MAPPING_CAMPAIGNS.items():
         value = None
 
-        # 1️⃣ Check top-level
+        # 1️⃣ Top-level
         if slug in campaign:
             value = campaign.get(slug)
 
-        # 2️⃣ Check inside 'values' list
-        if value is None:
-            for entry in values_list:
-                if entry.get("attribute_type") and entry.get("name") == slug:
-                    # text/timestamp
-                    if entry.get("attribute_type") in ["text", "timestamp", "url"]:
-                        value = entry.get("value")
-                        break
-                    # status
-                    if entry.get("attribute_type") == "status":
-                        value = entry.get("status", {}).get("title")
-                        break
+        # 2️⃣ Check inside 'values' dict
+        if value is None and slug in values:
+            entries = values[slug]
+            if entries:
+                entry = entries[0]  # take first
+                attr_type = entry.get("attribute_type")
+                if attr_type in ["text", "timestamp", "url"]:
+                    value = entry.get("value")
+                elif attr_type == "status":
+                    value = entry.get("status", {}).get("title")
 
         if value is None:
             missing.append(slug)
