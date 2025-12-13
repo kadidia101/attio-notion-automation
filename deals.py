@@ -75,24 +75,23 @@ def build_notion_properties(attio_obj, notion_props):
     Extracts top-level fields and fields inside `values`.
     """
     properties = {}
-    missing_fields = []
 
     # ---- Top-level fields ----
-    top_fields = ["created_at", "web_url"]
-    for key in top_fields:
-        if key not in attio_obj:
-            continue
-        if key == "created_at":
-            prop_name = "Created At"
-            prop_type = notion_props.get(prop_name)
-            properties[prop_name] = {"date": {"start": str(attio_obj[key])}}
-        elif key == "web_url":
-            prop_name = "Website"
-            prop_type = notion_props.get(prop_name)
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(attio_obj[key])}}]}
+    if "created_at" in attio_obj:
+        prop_name = "Created At"
+        if prop_name in notion_props:
+            properties[prop_name] = {"date": {"start": str(attio_obj["created_at"])}}
+
+    if "web_url" in attio_obj:
+        prop_name = "Website"
+        if prop_name in notion_props:
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(attio_obj["web_url"])}}]}
 
     # ---- Values fields ----
     for v in attio_obj.get("values", []):
+        if not isinstance(v, dict):
+            continue  # skip strings or other non-dict entries
+
         field = v.get("name")
         val = v.get("value")
         if field not in FIELD_MAPPING_DEALS:
@@ -115,7 +114,6 @@ def build_notion_properties(attio_obj, notion_props):
             except:
                 print(f"Warning: cannot convert {field} value to number: {val}")
         elif prop_type == "select":
-            # For stage/status, val may be a dict with title
             if isinstance(val, dict) and "title" in val:
                 val = val["title"]
             properties[prop_name] = {"select": {"name": str(val)}}
@@ -124,13 +122,6 @@ def build_notion_properties(attio_obj, notion_props):
         else:
             # fallback as text
             properties[prop_name] = {"rich_text": [{"text": {"content": str(val)[:2000]}}]}
-
-    # ---- Debug output ----
-    expected_fields = list(FIELD_MAPPING_DEALS.keys())
-    attio_fields_found = [f.get("name") for f in attio_obj.get("values", [])] + list(attio_obj.keys())
-    missing_fields = [f for f in expected_fields if f not in attio_fields_found]
-    if missing_fields:
-        print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
 
