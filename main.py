@@ -120,33 +120,26 @@ def get_notion_properties(database_id):
 
 def build_notion_properties(attio_obj, notion_props, object_type):
     """
-    Builds Notion properties from an Attio object.
-    Handles object-specific ID mapping and skips 'id' and 'assignees'.
+    Builds a Notion properties dict from an Attio object.
+    - Extracts record_id from the id dict for all object types.
+    - Maps it to the Notion column 'Attio ID'.
+    - Skips 'assignees'.
+    - Safely converts multi-select dicts to strings.
     """
     properties = {}
     missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    skip_keys = ["id", "assignees"]
+    skip_keys = ["assignees"]
 
     # ==========================
-    # Map Attio ID / record_id per object type
+    # Extract record ID for deduplication
     # ==========================
-    ID_FIELD_MAPPING = {
-        "tasks": "task_id",
-        "companies": "company_id",
-        "deals": "deal_id",
-        "campaigns": "campaign_id"
-    }
-
-    id_field = ID_FIELD_MAPPING.get(object_type, "record_id")
-    attio_id_obj = attio_obj.get(id_field)
-
-    # Extract string from dict if necessary
-    if isinstance(attio_id_obj, dict):
-        attio_id = attio_id_obj.get("id") or str(attio_id_obj)
+    id_obj = attio_obj.get("id")
+    if object_type == "tasks":
+        attio_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
     else:
-        attio_id = str(attio_id_obj) if attio_id_obj else None
+        attio_id = id_obj.get("id") if isinstance(id_obj, dict) else str(id_obj)
 
     if attio_id and "Attio ID" in notion_props:
         properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
@@ -165,7 +158,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             missing_fields.append(key)
             continue
 
-        # If value is a dict, try to extract string
+        # Convert dict values to string if necessary
         if isinstance(value, dict):
             value = value.get("id") or value.get("record_id") or str(value)
 
@@ -182,7 +175,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        option_str = v.get("name") or v.get("id") or v.get("record_id") or str(v)
+                        option_str = v.get("target_record_id") or v.get("id") or str(v)
                     else:
                         option_str = str(v)
                     options.append({"name": option_str})
@@ -226,7 +219,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if isinstance(val, list):
                 for v in val:
                     if isinstance(v, dict):
-                        option_str = v.get("name") or v.get("id") or v.get("record_id") or str(v)
+                        option_str = v.get("target_record_id") or v.get("id") or str(v)
                     else:
                         option_str = str(v)
                     options.append({"name": option_str})
