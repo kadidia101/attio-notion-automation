@@ -167,7 +167,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                         options.append({"name": str(v)})
             else:
                 options.append({"name": str(value)})
-            properties[notion_name] = {"multi_select": options}
+            properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
