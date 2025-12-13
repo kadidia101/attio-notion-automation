@@ -10,7 +10,6 @@ NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 
 DATABASES = {
     "tasks": os.environ["NOTION_DB_TASKS"],
-    "people": os.environ["NOTION_DB_PEOPLE"],
     "companies": os.environ["NOTION_DB_COMPANIES"],
     "deals": os.environ["NOTION_DB_DEALS"],
     "campaigns": os.environ["NOTION_DB_CAMPAIGNS"]
@@ -69,6 +68,10 @@ def create_notion_item(database_id, properties):
         "properties": properties,
     }
 
+    # DEBUG: print payload
+    print("Sending payload to Notion:")
+    print(payload)
+
     response = requests.post(url, headers=HEADERS, json=payload)
 
     if response.status_code >= 400:
@@ -84,7 +87,6 @@ def get_notion_properties(database_id):
     response = requests.get(url, headers=HEADERS)
     response.raise_for_status()
     data = response.json()
-    # return a dict: {property_name: property_type}
     return {k: v["type"] for k, v in data["properties"].items()}
 
 def build_notion_properties(attio_obj, notion_props):
@@ -97,7 +99,7 @@ def build_notion_properties(attio_obj, notion_props):
         if value is None:
             continue  # skip nulls
 
-        # Try to match Attio field name with a Notion property (case-insensitive)
+        # Match Attio field name with a Notion property (case-insensitive)
         prop_name = None
         for nprop in notion_props.keys():
             if nprop.lower() == key.lower():
@@ -114,7 +116,6 @@ def build_notion_properties(attio_obj, notion_props):
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
         elif prop_type == "multi_select":
-            # Wrap value in list if it's a string
             if isinstance(value, list):
                 options = [{"name": str(v)} for v in value]
             else:
@@ -130,9 +131,8 @@ def build_notion_properties(attio_obj, notion_props):
             try:
                 properties[prop_name] = {"number": float(value)}
             except:
-                pass  # skip if not numeric
+                pass
         else:
-            # For unsupported types, skip
             continue
 
     return properties
