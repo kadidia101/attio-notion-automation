@@ -157,17 +157,20 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # Check if it's an 'option' dict from Attio and extract 'title'
-                        if "option" in v and isinstance(v["option"], dict) and "title" in v["option"]:
-                            name = v["option"]["title"]
+                        # If it's an Attio-style 'option' dict
+                        if "option" in v and isinstance(v["option"], dict):
+                            name = v["option"].get("title", "Unknown")
                         else:
-                            # Fallback to target_record_id or title at top level
+                            # Fallback to other possible keys
                             name = v.get("title") or v.get("target_record_id") or "Unknown"
                         options.append({"name": str(name)})
                     else:
+                        # If it's just a string or number
                         options.append({"name": str(v)})
             else:
+                # Single value case
                 options.append({"name": str(value)})
+            
             properties[prop_name] = {"multi_select": options}
 
 
