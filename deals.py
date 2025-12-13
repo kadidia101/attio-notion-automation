@@ -67,13 +67,19 @@ def build_notion_properties(deal, notion_props):
 
     for key, prop_name in FIELD_MAPPING_DEALS.items():
         value = deal.get(key)
-        if value is None:
-            # try looking in "values" if the field is nested
-            values = deal.get("values", [])
-            for v in values:
-                if v.get("attribute_type") and key in v:
-                    value = v[key]
-                    break
+
+        # If not found, look inside 'values'
+        if value is None and "values" in deal:
+            for v in deal["values"]:
+                if isinstance(v, dict):
+                    # Some attributes may have nested 'value'
+                    if key in v:
+                        value = v[key]
+                        break
+                    elif "attribute_type" in v and v.get("value") and v.get("name") == key:
+                        value = v["value"]
+                        break
+                # skip if v is a string or unexpected type
 
         if value is None:
             missing_fields.append(key)
