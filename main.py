@@ -156,19 +156,18 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             options = []
             if isinstance(value, list):
                 for v in value:
-                    if isinstance(v, dict):
-                        if "option" in v and "title" in v["option"]:
-                            option_str = str(v["option"]["title"])
-                        elif "target_record_id" in v:
-                            option_str = str(v["target_record_id"])
-                        else:
-                            option_str = str(v)
+                    # If dict with 'option' and 'title', use the title
+                    if isinstance(v, dict) and "option" in v and "title" in v["option"]:
+                        options.append({"name": v["option"]["title"]})
+                    # If dict with a 'value', use that
+                    elif isinstance(v, dict) and "value" in v:
+                        options.append({"name": str(v["value"])})
+                    # Otherwise just convert to string
                     else:
-                        option_str = str(v)
-                    options.append({"name": option_str})
+                        options.append({"name": str(v)})
             else:
-                options = [{"name": str(value)}]
-            properties[prop_name] = {"multi_select": options}
+                options.append({"name": str(value)})
+            properties[notion_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
