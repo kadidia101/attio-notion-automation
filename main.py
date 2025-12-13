@@ -223,7 +223,7 @@ def find_notion_page_by_record_id(database_id, record_id):
         results = resp.json().get("results", [])
         return results[0] if results else None
     except requests.exceptions.HTTPError as e:
-        print(f"ERROR querying Notion database: {resp.text}")
+        print(f"Record is not yet in database: {resp.text}")
         return None
 
 def sync_object(object_type):
