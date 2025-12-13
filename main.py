@@ -152,13 +152,17 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if key == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
-        elif prop_type == "multi_select":
+       elif prop_type == "multi_select":
             options = []
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # Prefer 'title', fallback to 'target_record_id', else 'Unknown'
-                        name = v.get("title") or v.get("target_record_id") or "Unknown"
+                        # Check if it's an 'option' dict from Attio and extract 'title'
+                        if "option" in v and isinstance(v["option"], dict) and "title" in v["option"]:
+                            name = v["option"]["title"]
+                        else:
+                            # Fallback to target_record_id or title at top level
+                            name = v.get("title") or v.get("target_record_id") or "Unknown"
                         options.append({"name": str(name)})
                     else:
                         options.append({"name": str(v)})
