@@ -285,25 +285,40 @@ def update_notion_item(page_id, properties):
 
 
 def sync_object(object_type):
+    """
+    Syncs Attio objects to Notion, avoiding duplicates.
+    - Extracts correct record_id (task_id for tasks, record_id for others)
+    - Checks Notion for existing page with same Attio ID
+    - Updates existing page or creates a new one
+    """
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        record_id = obj.get("id")
+        # Extract the correct record_id for deduplication
+        id_obj = obj.get("id", {})
+        if object_type == "tasks":
+            record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
+        else:
+            record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
+
         if not record_id:
+            print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
+        # Build Notion properties (Attio ID is automatically included)
         properties = build_notion_properties(obj, notion_props, object_type)
         if not properties:
             continue
 
-        existing_page = find_notion_page_by_record_id(
+        # Check if page already exists in Notion
+        existing_page = find_notion_page_by_attio_id(
             DATABASES[object_type],
             record_id
         )
 
         if existing_page:
-            update_notion_item(existing_page["id"], properties)
+            update_notion_page(existing_page["id"], properties)
             print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
