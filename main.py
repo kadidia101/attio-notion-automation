@@ -120,29 +120,54 @@ def get_notion_properties(database_id):
 
 def build_notion_properties(attio_obj, notion_props, object_type):
     """
-    Builds a Notion properties dict from an Attio object.
-    Handles record_id as a normal mapped field and ensures it is a string.
+    Builds Notion properties from an Attio object.
+    Handles object-specific ID mapping and skips 'id' and 'assignees'.
     """
     properties = {}
     missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    # Loop over all top-level Attio keys
+    skip_keys = ["id", "assignees"]
+
+    # ==========================
+    # Map Attio ID / record_id per object type
+    # ==========================
+    ID_FIELD_MAPPING = {
+        "tasks": "task_id",
+        "companies": "company_id",
+        "deals": "deal_id",
+        "campaigns": "campaign_id"
+    }
+
+    id_field = ID_FIELD_MAPPING.get(object_type, "record_id")
+    attio_id_obj = attio_obj.get(id_field)
+
+    # Extract string from dict if necessary
+    if isinstance(attio_id_obj, dict):
+        attio_id = attio_id_obj.get("id") or str(attio_id_obj)
+    else:
+        attio_id = str(attio_id_obj) if attio_id_obj else None
+
+    if attio_id and "Attio ID" in notion_props:
+        properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
+    else:
+        print(f"WARNING: {object_type} missing ID for Attio ID mapping:", attio_obj)
+
+    # ==========================
+    # Generic field mapping
+    # ==========================
     for key, value in attio_obj.items():
-        if value is None or key == "values":
+        if key in skip_keys or value is None or key == "values":
             continue
 
-        prop_name = mapping.get(key)
-        if not prop_name or prop_name not in notion_props:
+        prop_name = mapping.get(key, key)
+        if prop_name not in notion_props:
             missing_fields.append(key)
             continue
 
-        # If value is a dict (e.g., record_id may be {"id": "..."}), extract string
+        # If value is a dict, try to extract string
         if isinstance(value, dict):
-            if "id" in value:
-                value = value["id"]
-            else:
-                value = str(value)
+            value = value.get("id") or value.get("record_id") or str(value)
 
         prop_type = notion_props[prop_name]
 
@@ -153,16 +178,18 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "select":
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
+            options = []
             if isinstance(value, list):
-                options = []
                 for v in value:
                     if isinstance(v, dict):
-                        # Convert dicts to a string (use target_record_id)
-                        options.append({"name": str(v.get("target_record_id", "Unknown"))})
+                        option_str = v.get("name") or v.get("id") or v.get("record_id") or str(v)
                     else:
-                        options.append({"name": str(v)})
+                        option_str = str(v)
+                    options.append({"name": option_str})
             else:
-                options = [{"name": str(value)}]
+                option_str = str(value)
+                options = [{"name": option_str}]
+            properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
@@ -173,7 +200,9 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "url":
             properties[prop_name] = {"url": str(value)}
 
-    # Handle sub-fields in 'values'
+    # ==========================
+    # Handle 'values' sub-fields
+    # ==========================
     values = attio_obj.get("values", {})
     for key, prop_name in mapping.items():
         if key not in values or not values[key]:
@@ -193,10 +222,17 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "select":
             properties[prop_name] = {"select": {"name": str(val)}}
         elif prop_type == "multi_select":
+            options = []
             if isinstance(val, list):
-                options = [{"name": str(v)} for v in val]
+                for v in val:
+                    if isinstance(v, dict):
+                        option_str = v.get("name") or v.get("id") or v.get("record_id") or str(v)
+                    else:
+                        option_str = str(v)
+                    options.append({"name": option_str})
             else:
-                options = [{"name": str(val)}]
+                option_str = str(val)
+                options = [{"name": option_str}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
