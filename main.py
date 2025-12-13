@@ -305,6 +305,8 @@ def sync_object(object_type):
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
+            print(f"DEBUG properties for {object_type} {record_id}:")
+            print(properties, flush=True)  # force flush so it shows in logs immediately
             update_notion_page(existing_page["id"], properties)
             print(f"Updated {object_type}: {record_id}")
         else:
