@@ -204,21 +204,34 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(val)}}
         elif prop_type == "multi_select":
             options = []
-            if isinstance(val, list):
-                for v in val:
-                    if isinstance(v, dict):
-                        if "option" in v and "title" in v["option"]:
-                            option_str = str(v["option"]["title"])
-                        elif "target_record_id" in v:
-                            option_str = str(v["target_record_id"])
-                        else:
-                            option_str = str(v)
+        
+            # Make sure value is always a list
+            values = value if isinstance(value, list) else [value]
+        
+            for v in values:
+                name = "Unknown"  # default fallback
+        
+                if isinstance(v, dict):
+                    # Attio-style nested option
+                    if "option" in v and isinstance(v["option"], dict):
+                        name = v["option"].get("title", "Unknown")
                     else:
-                        option_str = str(v)
-                    options.append({"name": option_str})
-            else:
-                options = [{"name": str(val)}]
+                        # Fallback to title or target_record_id at top level
+                        name = v.get("title") or v.get("target_record_id") or "Unknown"
+                else:
+                    # v is just a string, number, etc.
+                    name = str(v)
+        
+                # Always convert to string and strip whitespace
+                name = str(name).strip()
+        
+                # Only append if non-empty
+                if name:
+                    options.append({"name": name})
+        
+            # Notion expects {"multi_select": [ {"name": "string"}, ... ]}
             properties[prop_name] = {"multi_select": options}
+
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(val)}
