@@ -16,14 +16,25 @@ DATABASES = {
 # Field mapping
 # =========================
 FIELD_MAPPING_CAMPAIGNS = {
-    "name": "Campaign",
+    "role": "Campaign",
     "status": "Status",
     "start_date": "Start Date",
     "end_date": "End Date",
     "created_at": "Created At",
     "web_url": "Website",
-    "campaign_link_views": "Campaign Link Views"
+    "role": "Role",
+    "country": "Country",
+    "state": "State",
+    "school_district": "School District",
+    "sendemail": "Send Email",
+    "emails": "Emails",
+    "received_email": "Received Email",
+    "campaign_link_views": "Campaign Link Views",
+    "region": "Region",
+    "institute_type": "Institute Type",
+    "organization_type": "Organization Type"
 }
+
 
 # =========================
 # Headers
