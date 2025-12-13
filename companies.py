@@ -9,24 +9,13 @@ ATTIO_API_KEY = os.environ["ATTIO_API_KEY"]
 NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 
 DATABASES = {
-    "tasks": os.environ["NOTION_DB_TASKS"],
-    "companies": os.environ["NOTION_DB_COMPANIES"],
-    "deals": os.environ["NOTION_DB_DEALS"],
-    "campaigns": os.environ["NOTION_DB_CAMPAIGNS"]
+    "companies": os.environ["NOTION_DB_COMPANIES"]
 }
 
 # =========================
 # Field mapping: Attio field -> Notion property
 # =========================
 FIELD_MAPPING = {
-    "tasks": {
-        "content_plaintext": "Content",
-        "is_completed": "Completed?",  # Notion select
-        "deadline_at": "Due Date",
-        "linked_records": "Linked Records",
-        "created_by_actor": "Created By",
-        "created_at": "Created At"
-    },
     "companies": {
         "name": "Company",
         "categories": "Categories",  # select
@@ -35,17 +24,6 @@ FIELD_MAPPING = {
         "web_url": "Domains",        # url
         "description": "Description",# text
         "created_at": "Created At"   # date
-    },
-    "deals": {
-        "name": "Deal",
-        "stage": "Deal Stage",       # select
-        "value": "Deal Value"        # number
-    },
-    "campaigns": {
-        "name": "Campaign",
-        "status": "Status",          # select
-        "start_date": "Start Date",  # date
-        "end_date": "End Date"       # date
     }
 }
 
@@ -65,25 +43,21 @@ HEADERS_ATTIO = {
 # =========================
 # Helper functions
 # =========================
-def get_attio_objects(object_type, limit=100):
-    if object_type == "tasks":
-        url = f"https://api.attio.com/v2/tasks?limit={limit}"
-        response = requests.get(url, headers=HEADERS_ATTIO)
+def get_attio_companies(limit=100):
+    url = "https://api.attio.com/v2/objects/companies/records/query"
+    payload = {"limit": limit, "offset": 0}
+    all_records = []
+
+    while True:
+        response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
         response.raise_for_status()
-        return response.json().get("data", [])
-    else:
-        url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
-        payload = {"limit": limit, "offset": 0}
-        all_records = []
-        while True:
-            response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
-            response.raise_for_status()
-            data = response.json().get("data", [])
-            all_records.extend(data)
-            if len(data) < limit:
-                break
-            payload["offset"] += limit
-        return all_records
+        data = response.json().get("data", [])
+        all_records.extend(data)
+        if len(data) < limit:
+            break
+        payload["offset"] += limit
+
+    return all_records
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
@@ -92,51 +66,45 @@ def get_notion_properties(database_id):
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def build_notion_properties(attio_obj, notion_props, object_type):
+def build_notion_properties(attio_obj, notion_props):
     properties = {}
     missing_fields = []
 
-    mapping = FIELD_MAPPING.get(object_type, {})
+    values = attio_obj.get("values", {})
 
-    for key, value in attio_obj.items():
-        # Skip nulls or internal IDs
-        if value is None or key in ["id", "assignees", "linked_records"]:
-            continue
-
-        prop_name = mapping.get(key, key)
-
-        if prop_name not in notion_props:
+    for key, prop_name in FIELD_MAPPING["companies"].items():
+        val = values.get(key)
+        if not val or prop_name not in notion_props:
             missing_fields.append(key)
             continue
+
+        # Use the first value if it's a list
+        if isinstance(val, list) and len(val) > 0:
+            val = val[0].get("value") if isinstance(val[0], dict) else val[0]
 
         prop_type = notion_props[prop_name]
 
         if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
+            properties[prop_name] = {"title": [{"text": {"content": str(val)}}]}
         elif prop_type == "rich_text":
-            text_val = str(value)
-            if len(text_val) > 2000:  # Notion limit
+            text_val = str(val)
+            if len(text_val) > 2000:
                 text_val = text_val[:2000]
             properties[prop_name] = {"rich_text": [{"text": {"content": text_val}}]}
         elif prop_type == "multi_select":
-            if isinstance(value, list):
-                options = [{"name": str(v)} for v in value]
-            else:
-                options = [{"name": str(value)}]
+            options = [{"name": str(v)} for v in val] if isinstance(val, list) else [{"name": str(val)}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "select":
-            if key == "is_completed":
-                value = "Completed" if value else "Not Completed"
-            properties[prop_name] = {"select": {"name": str(value)}}
+            properties[prop_name] = {"select": {"name": str(val)}}
         elif prop_type == "date":
-            properties[prop_name] = {"date": {"start": str(value)}}
+            properties[prop_name] = {"date": {"start": str(val)}}
+        elif prop_type == "url":
+            properties[prop_name] = {"url": str(val)}
         elif prop_type == "number":
             try:
-                properties[prop_name] = {"number": float(value)}
+                properties[prop_name] = {"number": float(val)}
             except:
                 continue
-        elif prop_type == "url":
-            properties[prop_name] = {"url": str(value)}
         else:
             continue
 
@@ -145,9 +113,11 @@ def build_notion_properties(attio_obj, notion_props, object_type):
 
     return properties
 
-def create_or_update_notion_item(database_id, attio_id, properties):
+def create_or_update_notion_company(attio_id, properties):
     # Include Attio ID for tracking
     properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
+
+    database_id = DATABASES["companies"]
 
     # Check if page exists
     query_url = f"https://api.notion.com/v1/databases/{database_id}/query"
@@ -175,26 +145,25 @@ def create_or_update_notion_item(database_id, attio_id, properties):
         response.raise_for_status()
         return response.json()
 
-def sync_object(object_type):
-    print(f"Syncing {object_type}...")
-    objects = get_attio_objects(object_type)
-    notion_props = get_notion_properties(DATABASES[object_type])
+def sync_companies():
+    print("Syncing companies...")
+    notion_props = get_notion_properties(DATABASES["companies"])
+    companies = get_attio_companies()
 
-    for obj in objects:
-        properties = build_notion_properties(obj, notion_props, object_type)
-        attio_id = obj.get("id") or obj.get("record_id")
+    for company in companies:
+        properties = build_notion_properties(company, notion_props)
+        attio_id = company.get("id") or company.get("record_id")
         if not properties:
-            print(f"Skipping {object_type} object {attio_id} — no matching properties in Notion")
+            print(f"Skipping company {attio_id} — no matching properties in Notion")
             continue
-        create_or_update_notion_item(DATABASES[object_type], attio_id, properties)
+        create_or_update_notion_company(attio_id, properties)
 
 # =========================
 # Main
 # =========================
 def main():
-    for obj_type in ["tasks", "companies", "deals", "campaigns"]:
-        sync_object(obj_type)
-    print(f"Sync completed at {datetime.datetime.utcnow().isoformat()}")
+    sync_companies()
+    print(f"Companies sync completed at {datetime.datetime.utcnow().isoformat()}")
 
 if __name__ == "__main__":
     main()
