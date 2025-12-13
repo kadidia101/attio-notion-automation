@@ -76,14 +76,28 @@ def build_notion_properties(deal, notion_props):
         value = deal.get(key)
 
         # If value missing at top level, look in 'values'
+        
         if value is None and "values" in deal:
             for v in deal["values"]:
-                if isinstance(v, dict):
-                    # Print all values for debugging
-                    print(f"Inspecting values entry for key '{key}': {json.dumps(v, default=str)}")
-                    if v.get("attribute_type") and v.get("name") == key:
-                        value = v.get("value")
-                        break
+                if not isinstance(v, dict):
+                    continue
+        
+                attr = v.get("attribute", {})
+                slug = attr.get("slug")
+        
+                if slug != key:
+                    continue
+        
+                raw_value = v.get("value")
+        
+                # Handle status / select fields
+                if isinstance(raw_value, dict):
+                    value = raw_value.get("title")
+                else:
+                    value = raw_value
+        
+                break
+
 
         # Still None? mark as missing
         if value is None:
