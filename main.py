@@ -1,5 +1,6 @@
 import os
 import requests
+import time
 import datetime
 
 # =========================
@@ -202,11 +203,30 @@ def sync_object(object_type):
 # =========================
 # Main
 # =========================
-def main():
-    for obj_type in DATABASES.keys():
-        print(f"Syncing {obj_type}...")
-        sync_object(obj_type)
-    print(f"Sync completed at {datetime.datetime.utcnow().isoformat()}")
+#def main():
+#    for obj_type in DATABASES.keys():
+#        print(f"Syncing {obj_type}...")
+#        sync_object(obj_type)
+#    print(f"Sync completed at {datetime.datetime.utcnow().isoformat()}")
+
+#if __name__ == "__main__":
+#    main()
+def main_continuous():
+    sleep_minutes = 15  # adjust interval as needed
+
+    while True:
+        print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
+        try:
+            for obj_type in DATABASES.keys():
+                print(f"Syncing {obj_type}...")
+                sync_object(obj_type)
+            print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
+        except Exception as e:
+            print(f"Error during sync: {e}")
+
+        print(f"Sleeping for {sleep_minutes} minutes...\n")
+        time.sleep(sleep_minutes * 60)
 
 if __name__ == "__main__":
-    main()
+    main_continuous()
+
