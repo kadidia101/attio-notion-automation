@@ -87,39 +87,57 @@ def extract_values(attio_obj):
     return result
 
 def build_notion_properties(attio_obj, notion_props, object_type):
+    """
+    Extracts company attributes from Attio 'values' and maps them to Notion properties.
+    attio_obj: dict of a single company from Attio API
+    notion_props: dict of {Notion_property_name: property_type}
+    Returns a dict of Notion-ready properties
+    """
     properties = {}
     missing_fields = []
 
-    mapping = FIELD_MAPPING.get(object_type, {})
+    # Define mapping from Attio attribute names to Notion property names
+    FIELD_MAPPING = {
+        "categories": "Categories",   # select
+        "linkedin": "LinkedIn",       # text
+        "twitter": "Twitter",         # text
+        "web_url": "Domains",          # url/text
+        "description": "Description", # text
+        "created_at": "Created At"    # date
+    }
 
-    # Merge top-level and values
-    combined = attio_obj.copy()
-    combined.update(extract_values(attio_obj))
+    # Loop through all attributes in the 'values' array
+    for attr in attio_obj.get("values", []):
+        attr_name = attr.get("name")
+        value = attr.get("value")
 
-    for key, value in combined.items():
-        if value is None or key in ["id", "assignees"]:
+        if not attr_name or value is None:
             continue
 
-        prop_name = mapping.get(key, key)
+        prop_name = FIELD_MAPPING.get(attr_name)
+        if not prop_name:
+            missing_fields.append(attr_name)
+            continue
 
         if prop_name not in notion_props:
-            missing_fields.append(key)
+            missing_fields.append(attr_name)
             continue
 
         prop_type = notion_props[prop_name]
 
+        # Convert value to correct Notion type
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+        elif prop_type == "select":
+            properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             if isinstance(value, list):
                 options = [{"name": str(v)} for v in value]
             else:
                 options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(value)}}
         elif prop_type == "number":
@@ -128,6 +146,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             except:
                 continue
         else:
+            # unsupported types
             continue
 
     if missing_fields:
