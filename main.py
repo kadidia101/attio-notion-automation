@@ -154,18 +154,26 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
+
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # Use the 'title' under 'option' if it exists
-                        name = v.get("option", {}).get("title")
-                        if not name:
-                            name = v.get("title") or v.get("target_record_id") or "Unknown"
-                        options.append({"name": str(name)})
-                    else:
-                        options.append({"name": str(v)})
+                        # Attio multi-select always stores under 'option'
+                        option = v.get("option", {})
+                        title = option.get("title")
+                        if title:
+                            options.append({"name": title})
+                    elif isinstance(v, str):
+                        options.append({"name": v})
             else:
-                options.append({"name": str(value)})
+                if isinstance(value, dict):
+                    option = value.get("option", {})
+                    title = option.get("title")
+                    if title:
+                        options.append({"name": title})
+                else:
+                    options.append({"name": str(value)})
+            
             properties[prop_name] = {"multi_select": options}
 
 
