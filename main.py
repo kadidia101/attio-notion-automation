@@ -49,7 +49,7 @@ def get_attio_objects(object_type, limit=100):
     url = f"https://api.attio.com/v2/tasks?limit={limit}"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
-    data = response.json().get("data", [])
+    return data = response.json().get("data", [])
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
@@ -58,39 +58,48 @@ def get_notion_properties(database_id):
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def build_notion_properties(attio_obj, notion_props):
+def build_notion_properties(attio_obj, notion_props, object_type):
     properties = {}
+    missing_fields = []
+
+    mapping = FIELD_MAPPING.get(object_type, {})
+
     for key, value in attio_obj.items():
-        # Skip ID fields and linked_records
-        if key in ["id", "linked_records", "workspace_id", "assignees"]:
-            continue
-        if value is None:
+        # Skip id and null values
+        if value is None or key in ["id", "assignees"]:
             continue
 
-        # Find matching property in Notion (case-insensitive)
-        prop_name = None
-        for nprop in notion_props.keys():
-            if nprop.lower() == key.lower():
-                prop_name = nprop
-                break
-        if not prop_name:
+        # Map field name
+        prop_name = mapping.get(key, key)
+
+        if prop_name not in notion_props:
+            missing_fields.append(key)
             continue
 
         prop_type = notion_props[prop_name]
 
-        # Map based on Notion property type
+        # Handle property types
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             if isinstance(value, list):
-                options = [{"name": str(v)} for v in value]
+                options = []
+                for v in value:
+                    if isinstance(v, dict):
+                        # Convert dicts to a string (use target_record_id)
+                        options.append({"name": str(v.get("target_record_id", "Unknown"))})
+                    else:
+                        options.append({"name": str(v)})
             else:
                 options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
+        elif prop_type == "select":
+            # Handle is_completed mapping
+            if key == "is_completed":
+                value = "Completed" if value else "Not Completed"
+            properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(value)}}
         elif prop_type == "number":
@@ -100,6 +109,9 @@ def build_notion_properties(attio_obj, notion_props):
                 continue
         else:
             continue
+
+    if missing_fields:
+        print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
 
