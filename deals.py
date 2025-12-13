@@ -90,20 +90,25 @@ def create_notion_page(properties):
 # Core logic
 # =========================
 def extract_value(values, slug):
-    """
-    values is a dict: {slug: [entries]}
-    """
     entries = values.get(slug, [])
     if not entries:
         return None
 
     entry = entries[0]
+    attr_type = entry.get("attribute_type")
 
-    # status (Deal Stage)
-    if entry.get("attribute_type") == "status":
+    # Deal stage (status)
+    if attr_type == "status":
         return entry.get("status", {}).get("title")
 
+    # Currency (Deal Value)
+    if attr_type == "currency":
+        currency = entry.get("currency_value", {})
+        return currency.get("amount")
+
+    # Default
     return entry.get("value")
+
 
 def build_notion_properties(deal, notion_props):
     properties = {}
