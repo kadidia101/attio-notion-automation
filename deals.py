@@ -163,6 +163,16 @@ def sync_deals():
     notion_props = get_notion_properties(DATABASES["deals"])
     for deal in deals:
         print(f"Processing deal {deal.get('id', 'unknown')}")
+        print("\n--- Attio values breakdown ---")
+        for v in deal.get("values", []):
+            attr = v.get("attribute", {})
+            print({
+                "slug": attr.get("slug"),
+                "type": v.get("attribute_type"),
+                "value": v.get("value")
+            })
+        print("--- end values ---\n")
+
         properties = build_notion_properties(deal, notion_props, "deals")
         if properties:
             create_notion_item(DATABASES["deals"], properties)
