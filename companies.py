@@ -68,28 +68,55 @@ def get_notion_properties(database_id):
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def build_notion_properties(company, notion_props):
+def build_notion_properties(attio_obj, notion_props, object_type):
     properties = {}
-    mapping = FIELD_MAPPING["companies"]
+    missing_fields = []
 
-    for key, prop_name in mapping.items():
-        value = company.get(key) or None
-        if value is None:
+    mapping = FIELD_MAPPING.get(object_type, {})
+
+    for key, value in attio_obj.items():
+        # Skip id and null values
+        if value is None or key in ["id", "assignees"]:
             continue
 
-        prop_type = notion_props.get(prop_name)
+        # Map field name
+        prop_name = mapping.get(key, key)
 
-        if not prop_type:
-            print(f"Missing property in Notion: {prop_name}")
+        if prop_name not in notion_props:
+            missing_fields.append(key)
             continue
 
+        prop_type = notion_props[prop_name]
+
+        # Handle status field
+        if key == "status" and isinstance(value, dict):
+            # Extract the title string
+            value = value.get("status", {}).get("title", "Unknown")
+
+        # Handle 'values' dictionary for created_at, web_url, etc.
+        if key == "values" and isinstance(value, dict):
+            # Example mapping for deals
+            if "created_at" in value:
+                created_val = value["created_at"][0].get("value")
+                if created_val:
+                    prop_name_created = mapping.get("created_at", "Created At")
+                    if prop_name_created in notion_props and notion_props[prop_name_created] == "date":
+                        properties[prop_name_created] = {"date": {"start": created_val}}
+            if "web_url" in value:
+                web_val = value["web_url"][0].get("value")
+                if web_val:
+                    prop_name_web = mapping.get("web_url", "Web URL")
+                    if prop_name_web in notion_props:
+                        properties[prop_name_web] = {"url": web_val}
+            continue  # skip the raw 'values' field itself
+
+        # Handle property types
         if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
+            val_str = str(value)[:2000]  # truncate to 2000 chars if needed
+            properties[prop_name] = {"title": [{"text": {"content": val_str}}]}
         elif prop_type == "rich_text":
-            text_val = str(value)
-            if len(text_val) > 2000:
-                text_val = text_val[:2000]
-            properties[prop_name] = {"rich_text": [{"text": {"content": text_val}}]}
+            val_str = str(value)[:2000]
+            properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
         elif prop_type == "multi_select":
             if isinstance(value, list):
                 options = [{"name": str(v)} for v in value]
@@ -106,8 +133,10 @@ def build_notion_properties(company, notion_props):
             except:
                 continue
         else:
-            # text, url, etc
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+            continue
+
+    if missing_fields:
+        print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
 
