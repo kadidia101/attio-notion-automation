@@ -312,7 +312,7 @@ def sync_object(object_type):
             continue
 
         # Check if page already exists in Notion
-        existing_page = find_notion_page_by_attio_id(
+        existing_page = find_notion_page_by_record_id(
             DATABASES[object_type],
             record_id
         )
