@@ -49,7 +49,7 @@ def get_attio_objects(object_type, limit=100):
     url = f"https://api.attio.com/v2/tasks?limit={limit}"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
-    return data = response.json().get("data", [])
+    return data response.json().get("data", [])
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
