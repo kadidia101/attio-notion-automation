@@ -152,23 +152,31 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if key == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
+        
         elif prop_type == "multi_select":
             options = []
+        
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        if "option" in v and "title" in v["option"]:
-                            options.append({"name": v["option"]["title"]})
-                        elif "target_record_id" in v:
+                        # Tasks / linked records
+                        if "target_record_id" in v:
                             options.append({"name": str(v["target_record_id"])})
-                        elif "value" in v:
-                            options.append({"name": str(v["value"])})
+                        # Companies / select options
+                        elif "option" in v and v["option"] and "title" in v["option"]:
+                            options.append({"name": str(v["option"]["title"])})
+                        # Fallback: any other dict, just convert to string
+                        else:
+                            options.append({"name": str(v)})
                     else:
+                        # If simple value, just use it
                         options.append({"name": str(v)})
             else:
+                # Single value, not a list
                 options.append({"name": str(value)})
-            if options:
-                properties[prop_name] = {"multi_select": options}
+        
+            properties[prop_name] = {"multi_select": options}
+
 
         elif prop_type == "number":
             try:
