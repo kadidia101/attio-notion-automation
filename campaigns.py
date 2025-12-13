@@ -41,7 +41,7 @@ HEADERS_NOTION = {
 # Attio helpers
 # =========================
 def get_attio_campaigns(limit=100):
-    url = "https://api.attio.com/v2/objects/campaigns/records/query"
+    url = "https://api.attio.com/v2/objects/campaign/records/query"
     payload = {"limit": limit, "offset": 0}
     all_records = []
 
@@ -50,10 +50,8 @@ def get_attio_campaigns(limit=100):
         r.raise_for_status()
         data = r.json().get("data", [])
         all_records.extend(data)
-
         if len(data) < limit:
             break
-
         payload["offset"] += limit
 
     print(f"Fetched {len(all_records)} campaigns from Attio")
@@ -70,29 +68,26 @@ def get_notion_properties(database_id):
     return {k: v["type"] for k, v in props.items()}
 
 # =========================
-# Value extraction
+# Value extraction with debugging
 # =========================
-def extract_value(values, slug):
-    entries = values.get(slug, [])
-    if not entries:
+def extract_value(values_list):
+    if not isinstance(values_list, list) or not values_list:
         return None
-
-    entry = entries[0]
+    entry = values_list[0]
     attr_type = entry.get("attribute_type")
 
     if attr_type == "text":
         return entry.get("value")
-
     if attr_type == "status":
         return entry.get("status", {}).get("title")
-
     if attr_type == "timestamp":
         return entry.get("value")
-
+    if attr_type == "url":
+        return entry.get("value")
     return entry.get("value")
 
 # =========================
-# Property builder
+# Property builder with debugging
 # =========================
 def build_notion_properties(campaign, notion_props):
     properties = {}
@@ -100,16 +95,16 @@ def build_notion_properties(campaign, notion_props):
 
     values = campaign.get("values", {})
 
+    print("\n--- Attio values breakdown ---")
+    for k, v in values.items():
+        print(f"{k} => {v}")
+    print("--- end values ---\n")
+
     for slug, notion_name in FIELD_MAPPING_CAMPAIGNS.items():
-        value = None
+        value = campaign.get(slug)
 
-        # top-level fields
-        if slug in campaign:
-            value = campaign.get(slug)
-
-        # values-based fields
-        if value is None:
-            value = extract_value(values, slug)
+        if value is None and slug in values:
+            value = extract_value(values[slug])
 
         if value is None:
             missing.append(slug)
@@ -122,21 +117,13 @@ def build_notion_properties(campaign, notion_props):
         prop_type = notion_props[notion_name]
 
         if prop_type == "title":
-            properties[notion_name] = {
-                "title": [{"text": {"content": str(value)[:2000]}}]
-            }
-
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "rich_text":
-            properties[notion_name] = {
-                "rich_text": [{"text": {"content": str(value)[:2000]}}]
-            }
-
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "select":
             properties[notion_name] = {"select": {"name": str(value)}}
-
         elif prop_type == "date":
             properties[notion_name] = {"date": {"start": str(value)}}
-
         elif prop_type == "url":
             if str(value).startswith("http"):
                 properties[notion_name] = {"url": str(value)}
@@ -151,11 +138,7 @@ def build_notion_properties(campaign, notion_props):
 # =========================
 def create_notion_page(properties):
     url = "https://api.notion.com/v1/pages"
-    payload = {
-        "parent": {"database_id": DATABASES["campaigns"]},
-        "properties": properties
-    }
-
+    payload = {"parent": {"database_id": DATABASES["campaigns"]}, "properties": properties}
     r = requests.post(url, headers=HEADERS_NOTION, json=payload)
     if r.status_code >= 400:
         print("ERROR FROM NOTION:")
@@ -166,36 +149,16 @@ def create_notion_page(properties):
 # Sync
 # =========================
 def sync_campaigns():
-    campaigns = get_attio_campaigns("campaigns")
+    campaigns = get_attio_campaigns()
     notion_props = get_notion_properties(DATABASES["campaigns"])
 
-    print(f"Fetched {len(campaigns)} campaigns from Attio")
-
-    for campaign in campaigns:
-        print(f"\nProcessing campaign {campaign.get('id', 'unknown')}")
-        
-        # Print raw values for debugging
-        print("\n--- Attio values breakdown ---")
-        for v in campaign.get("values", []):
-            if isinstance(v, dict):
-                attr = v.get("attribute", {})
-                print({
-                    "slug": attr.get("slug"),
-                    "type": v.get("attribute_type"),
-                    "value": v.get("value"),
-                    "status": v.get("status"),
-                    "currency_value": v.get("currency_value"),
-                })
-            else:
-                print(v)
-        print("--- end values ---\n")
-
-        # After you see the values, you can then map them:
-        properties = build_notion_properties(campaign, notion_props, "campaigns")
-        if properties:
-            create_notion_item(DATABASES["campaigns"], properties)
+    for c in campaigns:
+        print(f"Processing campaign {c.get('record_id', c.get('id', 'unknown'))}")
+        props = build_notion_properties(c, notion_props)
+        if props:
+            create_notion_page(props)
         else:
-            print(f"Skipping campaign {campaign.get('id', 'unknown')} — no matching properties")
+            print(f"Skipping campaign {c.get('record_id', 'unknown')} — no usable properties")
 
 # =========================
 # Main
