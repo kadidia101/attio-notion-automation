@@ -87,7 +87,7 @@ HEADERS_ATTIO = {
 # Helper functions
 # =========================
 
-def get_attio_objects(object_type, limit=100):
+def get_attio_objects(object_type, limit=50):
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
         response = requests.get(url, headers=HEADERS_ATTIO)
