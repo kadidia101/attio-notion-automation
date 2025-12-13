@@ -157,8 +157,9 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # use only the relevant field, e.g., target_record_id or title
-                        options.append({"name": str(v.get("target_record_id") or v.get("title") or "Unknown")})
+                        # Prefer 'title', fallback to 'target_record_id', else 'Unknown'
+                        name = v.get("title") or v.get("target_record_id") or "Unknown"
+                        options.append({"name": str(name)})
                     else:
                         options.append({"name": str(v)})
             else:
