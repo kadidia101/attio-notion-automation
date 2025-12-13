@@ -16,6 +16,27 @@ DATABASES = {
 }
 
 # =========================
+# Field mapping: Attio field -> Notion property
+# =========================
+FIELD_MAPPING_TASKS = {
+    "content_plaintext": "Content",
+    "is_completed": "Completed",
+    "deadline_at": "Due Date",
+    "linked_records": "Linked Records",
+    "assignees": "Assignees",
+    "created_by_actor": "Created By",
+    "created_at": "Created At"
+}
+
+# Add more mappings for other object types if needed
+FIELD_MAPPING = {
+    "tasks": FIELD_MAPPING_TASKS,
+    # "companies": {...},
+    # "deals": {...},
+    # "campaigns": {...}
+}
+
+# =========================
 # Headers
 # =========================
 HEADERS = {
@@ -56,36 +77,34 @@ def get_attio_objects(object_type, limit=100):
         return all_records
 
 def get_notion_properties(database_id):
-    """Return existing property names and their types in the database."""
+    """Return existing property names and their types for a Notion database."""
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def build_notion_properties(attio_obj, notion_props):
+def build_notion_properties(attio_obj, notion_props, object_type):
     """
-    Map Attio object fields to existing Notion properties.
-    Only uses properties that exist in the database.
+    Map Attio object fields to existing Notion properties using FIELD_MAPPING.
     Logs fields that are missing in Notion.
     """
     properties = {}
     missing_fields = []
 
+    mapping = FIELD_MAPPING.get(object_type, {})
+
     for key, value in attio_obj.items():
         if value is None:
             continue  # skip nulls
 
-        # Find matching Notion property (case-insensitive)
-        prop_name = None
-        for nprop in notion_props.keys():
-            if nprop.lower() == key.lower():
-                prop_name = nprop
-                break
+        # Map Attio field to Notion property if mapping exists
+        prop_name = mapping.get(key, key)
 
-        if not prop_name:
+        # Check if property exists in Notion
+        if prop_name not in notion_props:
             missing_fields.append(key)
-            continue  # skip fields that don't exist in the database
+            continue
 
         prop_type = notion_props[prop_name]
 
@@ -137,11 +156,11 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        properties = build_notion_properties(obj, notion_props)
+        properties = build_notion_properties(obj, notion_props, object_type)
         if properties:
             create_notion_item(DATABASES[object_type], properties)
         else:
-            print(f"Skipping {object_type} object {obj.get('id')} — no matching properties in Notion")
+            print(f"Skipping {object_type} object {obj.get('id', obj.get('task_id'))} — no matching properties in Notion")
 
 # =========================
 # Main
