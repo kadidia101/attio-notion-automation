@@ -22,17 +22,7 @@ FIELD_MAPPING_CAMPAIGNS = {
     "end_date": "End Date",
     "created_at": "Created At",
     "web_url": "Website",
-    "campaign_link_views": "Campaign Link Views",
-    "role": "Role",
-    "sendemail": "Send Email",
-    "emails": "Emails",
-    "received_email": "Received Email",
-    "organization_type": "Organization Type",
-    "region": "Region",
-    "institute_type": "Institute Type",
-    "country": "Country",
-    "state": "State",
-    "school_district": "School District"
+    "campaign_link_views": "Campaign Link Views"
 }
 
 # =========================
@@ -104,8 +94,8 @@ def extract_value(values, slug):
         return entry.get("option", {}).get("title")
 
     if attr_type == "record-reference":
-        # concatenate all record IDs
-        return ", ".join([e.get("target_record_id") for e in entries])
+        # return a list of record IDs
+        return [e.get("target_record_id") for e in entries]
 
     return entry.get("value")
 
@@ -139,6 +129,7 @@ def build_notion_properties(campaign, notion_props):
 
         prop_type = notion_props[notion_name]
 
+        # === Map to Notion property types ===
         if prop_type == "title":
             properties[notion_name] = {
                 "title": [{"text": {"content": str(value)[:2000]}}]
@@ -151,6 +142,15 @@ def build_notion_properties(campaign, notion_props):
 
         elif prop_type == "select":
             properties[notion_name] = {"select": {"name": str(value)}}
+
+        elif prop_type == "multi_select":
+            # if list of record IDs, convert to multi-select
+            if isinstance(value, list):
+                properties[notion_name] = {
+                    "multi_select": [{"name": str(v)} for v in value]
+                }
+            else:
+                properties[notion_name] = {"multi_select": [{"name": str(value)}]}
 
         elif prop_type == "date":
             properties[notion_name] = {"date": {"start": str(value)}}
@@ -189,7 +189,7 @@ def sync_campaigns():
 
     for c in campaigns:
         print(f"Processing campaign {c.get('record_id')}")
-        # debug all values
+        # Debug: print all values
         print("\n--- Attio values breakdown ---")
         for k, v in c.get("values", {}).items():
             print(f"{k}: {v}")
