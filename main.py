@@ -30,7 +30,7 @@ FIELD_MAPPING = {
         "created_at": "Created At"
     },
     "companies": {
-        "attio_id": "Attio ID",        # text
+        "record_id": "Attio ID",        # text
         "name": "Company",             # title
         "categories": "Categories",    # multi_select
         "linkedin": "LinkedIn",        # text
@@ -203,8 +203,8 @@ def build_notion_properties(attio_obj, notion_props, object_type):
     return properties
 
 
-def find_notion_page_by_attio_id(database_id, attio_id):
-    if not attio_id:
+def find_notion_page_by_record_id(database_id, record_id):
+    if not record_id:
         print("WARNING: Attio ID is empty, skipping query")
         return None
 
@@ -212,7 +212,7 @@ def find_notion_page_by_attio_id(database_id, attio_id):
     payload = {
         "filter": {
             "property": "Attio ID",
-            "rich_text": {"equals": str(attio_id)}
+            "rich_text": {"equals": str(record_id)}
         }
     }
 
@@ -250,25 +250,25 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        attio_id = obj.get("id")
-        if not attio_id:
+        record_id = obj.get("id")
+        if not record_id:
             continue
 
         properties = build_notion_properties(obj, notion_props, object_type)
         if not properties:
             continue
 
-        existing_page = find_notion_page_by_attio_id(
+        existing_page = find_notion_page_by_record_id(
             DATABASES[object_type],
-            attio_id
+            record_id
         )
 
         if existing_page:
             update_notion_item(existing_page["id"], properties)
-            print(f"Updated {object_type}: {attio_id}")
+            print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {attio_id}")
+            print(f"Created {object_type}: {record_id}")
 
 
 # =========================
