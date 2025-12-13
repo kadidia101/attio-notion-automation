@@ -1,4 +1,4 @@
-i need you to update this function with just the debugging lines: import os
+import os
 import requests
 import datetime
 
