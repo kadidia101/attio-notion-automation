@@ -20,16 +20,16 @@ DATABASES = {
 # Field mapping: Attio field -> Notion property
 # =========================
 FIELD_MAPPING = {
-    "tasks": {
-       "content_plaintext": "Content",
-        "is_completed": "Completed?",       # Notion select
-        "deadline_at": "Due Date",
-        "linked_records": "Linked Records",
-        "assignees": "Assignees",
-        "created_by_actor": "Created By",
-        "created_at": "Created At",
-        "record_id": "Attio ID"        # text
-    },
+#    "tasks": {
+#       "content_plaintext": "Content",
+#        "is_completed": "Completed?",       # Notion select
+#        "deadline_at": "Due Date",
+#        "linked_records": "Linked Records",
+#        "assignees": "Assignees",
+#        "created_by_actor": "Created By",
+#        "created_at": "Created At",
+#        "record_id": "Attio ID"        # text
+#    },
     "companies": {
         "name": "Company",             # title
         "categories": "Categories",    # multi_select
@@ -154,27 +154,21 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
-        
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # Attio "option" type
                         if "option" in v and "title" in v["option"]:
                             options.append({"name": v["option"]["title"]})
-                        # Attio record-reference type
                         elif "target_record_id" in v:
                             options.append({"name": str(v["target_record_id"])})
-                        # Fallback for other dicts with "value"
                         elif "value" in v:
                             options.append({"name": str(v["value"])})
                     else:
-                        # Simple string or number
                         options.append({"name": str(v)})
             else:
-                # Single value
                 options.append({"name": str(value)})
-        
-            properties[prop_name] = {"multi_select": options}
+            if options:
+                properties[prop_name] = {"multi_select": options}
 
         elif prop_type == "number":
             try:
