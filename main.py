@@ -120,14 +120,30 @@ def build_notion_properties(attio_obj, notion_props, object_type):
     missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    # ✅ Persist Attio ID
-    if "Attio ID" in notion_props and attio_obj.get("id"):
-        properties["Attio ID"] = {
-            "rich_text": [{"text": {"content": attio_obj["id"]}}]
-        }
+    skip_keys = ["id", "assignees"]  # keep id skipped in generic loop
 
-    skip_keys = ["id", "assignees"]
+    # ==========================
+    # Explicitly handle record_id / Attio ID
+    # ==========================
+    record_id_obj = attio_obj.get("record_id") or attio_obj.get("id")
+    record_id = None
 
+    if isinstance(record_id_obj, dict):
+        record_id = record_id_obj.get("id") or str(record_id_obj)
+    elif record_id_obj is not None:
+        record_id = str(record_id_obj)
+
+    if record_id:
+        if "Attio ID" in notion_props:
+            properties["Attio ID"] = {
+                "rich_text": [{"text": {"content": record_id}}]
+            }
+        else:
+            print("WARNING: Attio ID property not found in Notion database.")
+
+    # ==========================
+    # Generic field mapping
+    # ==========================
     # Top-level fields
     for key, value in attio_obj.items():
         if key in skip_keys or value is None or key == "values":
@@ -141,34 +157,36 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         prop_type = notion_props[prop_name]
 
         if prop_type == "title":
-            val_str = str(value)[:2000]  # truncate to 2000 chars if needed
-            properties[prop_name] = {"title": [{"text": {"content": val_str}}]}
+            properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
-            val_str = str(value)[:2000]
-            properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
         elif prop_type == "select":
             if key == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
-            options = [{"name": str(v)} for v in value] if isinstance(value, list) else [{"name": str(value)}]
+            if isinstance(value, list):
+                options = [{"name": str(v)} for v in value]
+            else:
+                options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
             except:
-                pass
+                continue
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(value)}}
         elif prop_type == "url":
             properties[prop_name] = {"url": str(value)}
 
+    # ==========================
     # 'values' sub-fields
+    # ==========================
     values = attio_obj.get("values", {})
     for key, prop_name in mapping.items():
         if key not in values or not values[key]:
             continue
-
         first_entry = values[key][0] if isinstance(values[key], list) else values[key]
         val = first_entry.get("value") or first_entry.get("text") or str(first_entry)
 
@@ -177,7 +195,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             continue
 
         prop_type = notion_props[prop_name]
-
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(val)}}]}
         elif prop_type == "rich_text":
@@ -185,13 +202,16 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "select":
             properties[prop_name] = {"select": {"name": str(val)}}
         elif prop_type == "multi_select":
-            options = [{"name": str(v)} for v in val] if isinstance(val, list) else [{"name": str(val)}]
+            if isinstance(val, list):
+                options = [{"name": str(v)} for v in val]
+            else:
+                options = [{"name": str(val)}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(val)}
             except:
-                pass
+                continue
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(val)}}
         elif prop_type == "url":
@@ -201,7 +221,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
-
 
 def find_notion_page_by_record_id(database_id, record_id):
     if not record_id:
