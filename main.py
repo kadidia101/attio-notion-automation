@@ -21,36 +21,52 @@ DATABASES = {
 # =========================
 FIELD_MAPPING = {
     "tasks": {
-        "content_plaintext": "Content",
-        "is_completed": "Completed?",
+       "content_plaintext": "Content",
+        "is_completed": "Completed?",       # Notion select
         "deadline_at": "Due Date",
+        "linked_records": "Linked Records",
+        "assignees": "Assignees",
         "created_by_actor": "Created By",
         "created_at": "Created At",
-        "id": "Record ID",  # map Attio record id
+        "record_id": "Attio ID"        # text
     },
     "companies": {
-        "name": "Company",
-        "categories": "Categories",
-        "linkedin": "LinkedIn",
-        "twitter": "Twitter",
-        "web_url": "Domains",
-        "description": "Description",
-        "created_at": "Created At",
-        "id": "Record ID",
+        "name": "Company",             # title
+        "categories": "Categories",    # multi_select
+        "linkedin": "LinkedIn",        # text
+        "twitter": "Twitter",          # text
+        "web_url": "Domains",          # url/text
+        "description": "Description",  # rich_text, max 2000 chars
+        "created_at": "Created At",     # date
+        "record_id": "Attio ID"        # text
     },
     "deals": {
-        "name": "Deal",
-        "stage": "Deal Stage",
-        "value": "Deal Value",
-        "id": "Record ID",
+        "name": "Deal",                 # title
+        "stage": "Deal Stage",          # select
+        "value": "Deal Value",          # number
+        "created_at": "Created At",     # date
+        "web_url": "Website",            # url
+        "record_id": "Attio ID"        # text
     },
     "campaigns": {
-        "name": "Campaign",
+        "role": "Campaign",
+        "status": "Status",
         "start_date": "Start Date",
         "end_date": "End Date",
-        "budget": "Budget",
         "created_at": "Created At",
-        "id": "Record ID",
+        "web_url": "Website",
+        "role": "Role",
+        "country": "Country",
+        "state": "State",
+        "school_district": "School District",
+        "sendemail": "Send Email",
+        "emails": "Emails",
+        "received_email": "Received Email",
+        "campaign_link_views": "Campaign Link Views",
+        "region": "Region",
+        "institute_type": "Institute Type",
+        "organization_type": "Organization Type",
+        "record_id": "Attio ID"        # text
     }
 }
 
