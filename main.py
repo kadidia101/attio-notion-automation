@@ -33,10 +33,9 @@ HEADERS_ATTIO = {
 # =========================
 
 def get_attio_objects(object_type, limit=100):
-    headers = HEADERS_ATTIO
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
         return response.json().get("data", [])
     else:
@@ -45,7 +44,7 @@ def get_attio_objects(object_type, limit=100):
         all_records = []
 
         while True:
-            response = requests.post(url, headers=headers, json=payload)
+            response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
             response.raise_for_status()
             data = response.json().get("data", [])
             all_records.extend(data)
@@ -57,73 +56,35 @@ def get_attio_objects(object_type, limit=100):
         return all_records
 
 def get_notion_properties(database_id):
-    """Return existing property names and their types."""
+    """Return existing property names and their types in the database."""
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def add_notion_property(database_id, name, attio_value):
+def build_notion_properties(attio_obj, notion_props):
     """
-    Create a property in the Notion database based on the Attio field value type.
-    """
-    # Determine Notion type
-    if isinstance(attio_value, list):
-        prop_type = "multi_select"
-    elif isinstance(attio_value, (int, float)):
-        prop_type = "number"
-    elif isinstance(attio_value, str):
-        prop_type = "rich_text"
-    elif isinstance(attio_value, dict):
-        prop_type = "rich_text"
-    else:
-        prop_type = "rich_text"
-
-    # Title exception
-    if name.lower() == "name":
-        prop_type = "title"
-    if "date" in name.lower():
-        prop_type = "date"
-
-    payload = {
-        "properties": {
-            name: {"type": prop_type}
-        }
-    }
-
-    url = f"https://api.notion.com/v1/databases/{database_id}"
-    response = requests.patch(url, headers=HEADERS, json=payload)
-    response.raise_for_status()
-    print(f"Created property '{name}' of type '{prop_type}' in database {database_id}")
-
-def build_notion_properties(attio_obj, notion_props, database_id):
-    """
-    Map Attio object fields to Notion properties.
-    Create missing properties if needed.
+    Map Attio object fields to existing Notion properties.
+    Only uses properties that exist in the database.
     """
     properties = {}
-
     for key, value in attio_obj.items():
         if value is None:
-            continue
+            continue  # skip nulls
 
-        # Find or create property
+        # Find matching Notion property (case-insensitive)
         prop_name = None
         for nprop in notion_props.keys():
             if nprop.lower() == key.lower():
                 prop_name = nprop
                 break
-
         if not prop_name:
-            # Property does not exist → create it
-            add_notion_property(database_id, key, value)
-            notion_props = get_notion_properties(database_id)  # refresh
-            prop_name = key
+            continue  # skip fields that don't exist in the database
 
         prop_type = notion_props[prop_name]
 
-        # Map value to property
+        # Map value to property type
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
@@ -142,7 +103,9 @@ def build_notion_properties(attio_obj, notion_props, database_id):
             try:
                 properties[prop_name] = {"number": float(value)}
             except:
-                pass
+                continue
+        else:
+            continue
 
     return properties
 
@@ -150,15 +113,10 @@ def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
     payload = {"parent": {"database_id": database_id}, "properties": properties}
 
-    # Debug
-    print("Sending payload to Notion:")
-    print(payload)
-
     response = requests.post(url, headers=HEADERS, json=payload)
     if response.status_code >= 400:
         print("ERROR FROM NOTION:")
         print(response.text)
-
     response.raise_for_status()
     return response.json()
 
@@ -171,9 +129,11 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        properties = build_notion_properties(obj, notion_props, DATABASES[object_type])
+        properties = build_notion_properties(obj, notion_props)
         if properties:
             create_notion_item(DATABASES[object_type], properties)
+        else:
+            print(f"Skipping {object_type} object {obj.get('id')} — no matching properties in Notion")
 
 # =========================
 # Main
