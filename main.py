@@ -154,10 +154,15 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             if isinstance(value, list):
-                options = [{"name": str(v)} for v in value]
+                options = []
+                for v in value:
+                    if isinstance(v, dict):
+                        # Convert dicts to a string (use target_record_id)
+                        options.append({"name": str(v.get("target_record_id", "Unknown"))})
+                    else:
+                        options.append({"name": str(v)})
             else:
                 options = [{"name": str(value)}]
-            properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
