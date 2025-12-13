@@ -121,7 +121,7 @@ def sync_tasks():
     notion_props = get_notion_properties(DATABASES["tasks"])
 
     for task in tasks:
-        properties = build_notion_properties(task, notion_props, "tasks")
+        properties = build_notion_properties(task, notion_props)
         if properties:
             create_notion_item(DATABASES["tasks"], properties)
         else:
