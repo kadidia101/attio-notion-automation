@@ -88,66 +88,95 @@ def extract_values(attio_obj):
 
 def build_notion_properties(attio_obj, notion_props, object_type):
     """
-    Extracts company attributes from Attio 'values' and maps them to Notion properties.
-    attio_obj: dict of a single company from Attio API
-    notion_props: dict of {Notion_property_name: property_type}
-    Returns a dict of Notion-ready properties
+    Build Notion properties from an Attio object.
+
+    attio_obj: dict from Attio API
+    notion_props: dict of existing Notion properties {name: type}
+    object_type: "companies", "deals", etc.
     """
     properties = {}
     missing_fields = []
 
-    # Define mapping from Attio attribute names to Notion property names
-    FIELD_MAPPING = {
-        "categories": "Categories",   # select
-        "linkedin": "LinkedIn",       # text
-        "twitter": "Twitter",         # text
-        "web_url": "Domains",          # url/text
-        "description": "Description", # text
-        "created_at": "Created At"    # date
-    }
+    # Mapping Attio fields to Notion properties
+    mapping = FIELD_MAPPING.get(object_type, {})
 
-    # Loop through all attributes in the 'values' array
-    for attr in attio_obj.get("values", []):
-        attr_name = attr.get("name")
-        value = attr.get("value")
-
-        if not attr_name or value is None:
+    # Skip unwanted top-level fields
+    skip_fields = ["id", "assignees", "linked_records"]
+    
+    for key, value in attio_obj.items():
+        if key in skip_fields or value is None:
             continue
 
-        prop_name = FIELD_MAPPING.get(attr_name)
-        if not prop_name:
-            missing_fields.append(attr_name)
-            continue
-
+        # Map field name
+        prop_name = mapping.get(key, key)
         if prop_name not in notion_props:
-            missing_fields.append(attr_name)
+            missing_fields.append(key)
             continue
 
         prop_type = notion_props[prop_name]
 
-        # Convert value to correct Notion type
+        # Handle basic types
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(value)}}
-        elif prop_type == "multi_select":
-            if isinstance(value, list):
-                options = [{"name": str(v)} for v in value]
-            else:
-                options = [{"name": str(value)}]
-            properties[prop_name] = {"multi_select": options}
-        elif prop_type == "date":
-            properties[prop_name] = {"date": {"start": str(value)}}
         elif prop_type == "number":
             try:
                 properties[prop_name] = {"number": float(value)}
             except:
                 continue
+        elif prop_type == "date":
+            properties[prop_name] = {"date": {"start": str(value)}}
+        elif prop_type == "select":
+            properties[prop_name] = {"select": {"name": str(value)}}
+        elif prop_type == "multi_select":
+            if isinstance(value, list):
+                options = []
+                for v in value:
+                    if isinstance(v, dict):
+                        options.append({"name": str(v.get("name", v.get("value", "Unknown")))})
+                    else:
+                        options.append({"name": str(v)})
+                properties[prop_name] = {"multi_select": options}
+            else:
+                properties[prop_name] = {"multi_select": [{"name": str(value)}]}
         else:
-            # unsupported types
             continue
+
+    # Handle 'values' field separately for companies
+    if object_type == "companies" and "values" in attio_obj:
+        for field_key in ["categories", "linkedin", "twitter", "web_url", "description", "created_at"]:
+            field_values = attio_obj["values"].get(field_key, [])
+            if not field_values:
+                continue
+
+            prop_name = mapping.get(field_key, field_key)
+            if prop_name not in notion_props:
+                missing_fields.append(field_key)
+                continue
+
+            if field_key == "created_at":
+                # Usually timestamp
+                val = field_values[0].get("value") if isinstance(field_values[0], dict) else str(field_values[0])
+                properties[prop_name] = {"date": {"start": str(val)}}
+            else:
+                # text or select fields
+                vals = []
+                for v in field_values:
+                    if isinstance(v, dict):
+                        if "name" in v:
+                            vals.append(str(v["name"]))
+                        elif "value" in v:
+                            vals.append(str(v["value"]))
+                    else:
+                        vals.append(str(v))
+                val_str = ", ".join(vals)
+                prop_type = notion_props[prop_name]
+                if prop_type in ["rich_text", "title"]:
+                    properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
+                elif prop_type == "multi_select":
+                    options = [{"name": v} for v in vals]
+                    properties[prop_name] = {"multi_select": options}
 
     if missing_fields:
         print(f"Missing properties in Notion for fields: {missing_fields}")
