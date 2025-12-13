@@ -100,29 +100,37 @@ def build_notion_properties(campaign, notion_props):
 
     values = campaign.get("values", {})
 
-    # --- Debugging: print all values ---
-    print("\n--- Attio values breakdown ---")
+    # --- Debugging: print top-level keys ---
+    print("\n--- Campaign top-level keys ---")
+    for k, v in campaign.items():
+        if k != "values":
+            print(f"{k}: {v}")
+    print("--- End top-level ---\n")
+
+    # --- Debugging: print values breakdown ---
+    print("\n--- Campaign values breakdown ---")
     for k, v_list in values.items():
-        print(f"{k} => {v_list}")
-    print("--- end values ---\n")
+        print(f"{k}: {v_list}")
+    print("--- End values ---\n")
 
     for slug, notion_name in FIELD_MAPPING_CAMPAIGNS.items():
         value = None
 
-        # 1️⃣ Top-level
-        if slug in campaign:
-            value = campaign.get(slug)
+        # top-level
+        if slug in campaign and campaign[slug]:
+            value = campaign[slug]
 
-        # 2️⃣ Check inside 'values' dict
+        # values-based
         if value is None and slug in values:
             entries = values[slug]
-            if entries:
-                entry = entries[0]  # take first
+            for entry in entries:
                 attr_type = entry.get("attribute_type")
                 if attr_type in ["text", "timestamp", "url"]:
                     value = entry.get("value")
+                    break
                 elif attr_type == "status":
                     value = entry.get("status", {}).get("title")
+                    break
 
         if value is None:
             missing.append(slug)
@@ -133,7 +141,6 @@ def build_notion_properties(campaign, notion_props):
             continue
 
         prop_type = notion_props[notion_name]
-
         if prop_type == "title":
             properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "rich_text":
