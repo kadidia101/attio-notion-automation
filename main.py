@@ -123,7 +123,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
     Builds a Notion properties dict from an Attio object.
     - Extracts record_id from the id dict for all object types.
     - Maps it to the Notion column 'Attio ID'.
-    - Skips 'assignees'.
+    - Skips 'id' and 'assignees'.
     - Safely converts multi-select dicts to strings.
     """
     properties = {}
@@ -139,7 +139,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
     if object_type == "tasks":
         attio_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
     else:
-        attio_id = id_obj.get("id") if isinstance(id_obj, dict) else str(id_obj)
+        attio_id = id_obj.get("redord_id") if isinstance(id_obj, dict) else str(id_obj)
 
     if attio_id and "Attio ID" in notion_props:
         properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
