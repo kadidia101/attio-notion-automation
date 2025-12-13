@@ -67,8 +67,11 @@ def build_notion_properties(attio_obj, notion_props):
     """
     Map Attio object fields to existing Notion properties.
     Only uses properties that exist in the database.
+    Logs fields that are missing in Notion.
     """
     properties = {}
+    missing_fields = []
+
     for key, value in attio_obj.items():
         if value is None:
             continue  # skip nulls
@@ -79,7 +82,9 @@ def build_notion_properties(attio_obj, notion_props):
             if nprop.lower() == key.lower():
                 prop_name = nprop
                 break
+
         if not prop_name:
+            missing_fields.append(key)
             continue  # skip fields that don't exist in the database
 
         prop_type = notion_props[prop_name]
@@ -106,6 +111,9 @@ def build_notion_properties(attio_obj, notion_props):
                 continue
         else:
             continue
+
+    if missing_fields:
+        print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
 
