@@ -9,7 +9,10 @@ ATTIO_API_KEY = os.environ["ATTIO_API_KEY"]
 NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 
 DATABASES = {
-    "tasks": os.environ["NOTION_DB_TASKS"]
+    #"tasks": os.environ["NOTION_DB_TASKS"]
+    "companies": os.environ["NOTION_DB_COMPANIES"],
+    "deals": os.environ["NOTION_DB_DEALS"],
+    "campaigns": os.environ["NOTION_DB_CAMPAIGNS"]
 }
 
 # =========================
@@ -56,11 +59,27 @@ HEADERS_ATTIO = {
 # Helper functions
 # =========================
 def get_attio_objects(object_type, limit=100):
-    url = f"https://api.attio.com/v2/tasks?limit={limit}"
-    response = requests.get(url, headers=HEADERS_ATTIO)
-    response.raise_for_status()
-    return response.json().get("data", [])
+    if object_type == "tasks":
+        url = f"https://api.attio.com/v2/tasks?limit={limit}"
+        response = requests.get(url, headers=HEADERS_ATTIO)
+        response.raise_for_status()
+        return response.json().get("data", [])
+    else:
+        url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
+        payload = {"limit": limit, "offset": 0}
+        all_records = []
 
+        while True:
+            response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+            response.raise_for_status()
+            data = response.json().get("data", [])
+            all_records.extend(data)
+
+            if len(data) < limit:
+                break
+            payload["offset"] += limit
+
+        return all_records
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
