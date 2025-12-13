@@ -166,7 +166,7 @@ def create_notion_page(properties):
 # Sync
 # =========================
 def sync_campaigns():
-    campaigns = get_attio_objects("campaigns")
+    campaigns = get_attio_campaigns("campaigns")
     notion_props = get_notion_properties(DATABASES["campaigns"])
 
     print(f"Fetched {len(campaigns)} campaigns from Attio")
