@@ -33,9 +33,10 @@ FIELD_MAPPING = {
         "categories": "Categories", #select
         "linkedin": "LinkedIn", #text
         "twitter": "Twitter", #text
-        "domains": "Domains", #url?
+        "web_url": "Domains", #url?
         "description": "Description", #text
-    },
+        "created_at": "Created At"
+   },
     "deals": {
         "name": "Deal",
         "stage": "Deal Stage",
@@ -154,12 +155,17 @@ def create_notion_item(database_id, properties):
         print(response.text)
     response.raise_for_status()
     return response.json()
-
+    
 def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
+        # Debug: see what's in 'values'
+        if 'values' in obj:
+            print(f"{object_type} object {obj.get('id', 'unknown')} values:")
+            print(obj['values'])
+
         properties = build_notion_properties(obj, notion_props, object_type)
         if properties:
             create_notion_item(DATABASES[object_type], properties)
