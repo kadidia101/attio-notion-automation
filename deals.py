@@ -44,7 +44,7 @@ HEADERS_ATTIO = {
 # Helper functions
 # =========================
 def get_attio_objects(object_type, limit=100):
-    url = f"https://api.attio.com/v2/objects/deal/records/query"
+    url = f"https://api.attio.com/v2/objects/deals/records/query"
     payload = {"limit": limit, "offset": 0}
     all_records = []
     while True:
