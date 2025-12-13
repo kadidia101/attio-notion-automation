@@ -8,26 +8,45 @@ import datetime
 ATTIO_API_KEY = os.environ["ATTIO_API_KEY"]
 NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 
-# Notion Database ID for companies
 DATABASES = {
-    "companies": os.environ["NOTION_DB_COMPANIES"]
+    "tasks": os.environ["NOTION_DB_TASKS"],
+    "companies": os.environ["NOTION_DB_COMPANIES"],
+    "deals": os.environ["NOTION_DB_DEALS"],
+    "campaigns": os.environ["NOTION_DB_CAMPAIGNS"]
 }
 
 # =========================
 # Field mapping: Attio field -> Notion property
 # =========================
-FIELD_MAPPING_COMPANIES = {
-    "name": "Company",
-    "categories": "Categories",   # select
-    "linkedin": "LinkedIn",       # text
-    "twitter": "Twitter",         # text
-    "web_url": "Domains",         # url/text
-    "description": "Description", # text
-    "created_at": "Created At"    # date
-}
-
 FIELD_MAPPING = {
-    "companies": FIELD_MAPPING_COMPANIES
+    "tasks": {
+        "content_plaintext": "Content",
+        "is_completed": "Completed?",  # Notion select
+        "deadline_at": "Due Date",
+        "linked_records": "Linked Records",
+        "created_by_actor": "Created By",
+        "created_at": "Created At"
+    },
+    "companies": {
+        "name": "Company",
+        "categories": "Categories",  # select
+        "linkedin": "LinkedIn",      # text
+        "twitter": "Twitter",        # text
+        "web_url": "Domains",        # url
+        "description": "Description",# text
+        "created_at": "Created At"   # date
+    },
+    "deals": {
+        "name": "Deal",
+        "stage": "Deal Stage",       # select
+        "value": "Deal Value"        # number
+    },
+    "campaigns": {
+        "name": "Campaign",
+        "status": "Status",          # select
+        "start_date": "Start Date",  # date
+        "end_date": "End Date"       # date
+    }
 }
 
 # =========================
@@ -46,22 +65,25 @@ HEADERS_ATTIO = {
 # =========================
 # Helper functions
 # =========================
-
 def get_attio_objects(object_type, limit=100):
-    url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
-    payload = {"limit": limit, "offset": 0}
-    all_records = []
-
-    while True:
-        response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+    if object_type == "tasks":
+        url = f"https://api.attio.com/v2/tasks?limit={limit}"
+        response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
-        data = response.json().get("data", [])
-        all_records.extend(data)
-        if len(data) < limit:
-            break
-        payload["offset"] += limit
-
-    return all_records
+        return response.json().get("data", [])
+    else:
+        url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
+        payload = {"limit": limit, "offset": 0}
+        all_records = []
+        while True:
+            response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+            response.raise_for_status()
+            data = response.json().get("data", [])
+            all_records.extend(data)
+            if len(data) < limit:
+                break
+            payload["offset"] += limit
+        return all_records
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
@@ -70,39 +92,19 @@ def get_notion_properties(database_id):
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-def extract_values(attio_obj):
-    """
-    Flatten the 'values' field in Attio company objects into a simple dictionary.
-    """
-    result = {}
-    if "values" in attio_obj:
-        for attr_name, attr_list in attio_obj["values"].items():
-            if not attr_list:
-                continue
-            # Take the first value for simplicity
-            value_entry = attr_list[0]
-            # Use 'value' if it exists, else skip
-            if "value" in value_entry:
-                result[attr_name] = value_entry["value"]
-    return result
-
 def build_notion_properties(attio_obj, notion_props, object_type):
     properties = {}
     missing_fields = []
 
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    # Skip the top-level 'id' and 'assignees' fields
-    skip_keys = ["id", "assignees"]
-
-    # -----------------------
-    # Handle top-level fields
-    # -----------------------
     for key, value in attio_obj.items():
-        if key in skip_keys or value is None or key == "values":
+        # Skip nulls or internal IDs
+        if value is None or key in ["id", "assignees", "linked_records"]:
             continue
 
         prop_name = mapping.get(key, key)
+
         if prop_name not in notion_props:
             missing_fields.append(key)
             continue
@@ -112,17 +114,20 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(value)}}
+            text_val = str(value)
+            if len(text_val) > 2000:  # Notion limit
+                text_val = text_val[:2000]
+            properties[prop_name] = {"rich_text": [{"text": {"content": text_val}}]}
         elif prop_type == "multi_select":
             if isinstance(value, list):
                 options = [{"name": str(v)} for v in value]
             else:
                 options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
-        elif prop_type == "url":
-            properties[prop_name] = {"url": str(value)}
+        elif prop_type == "select":
+            if key == "is_completed":
+                value = "Completed" if value else "Not Completed"
+            properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(value)}}
         elif prop_type == "number":
@@ -130,89 +135,65 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                 properties[prop_name] = {"number": float(value)}
             except:
                 continue
-
-    # -----------------------
-    # Handle 'values' sub-fields
-    # -----------------------
-    values = attio_obj.get("values", {})
-
-    for key, prop_name in mapping.items():
-        if key not in values or not values[key]:
-            continue
-
-        # Each field is usually a list of dicts; take first entry
-        first_entry = values[key][0] if isinstance(values[key], list) else values[key]
-
-        # Extract a usable value
-        val = (
-            first_entry.get("value") or
-            first_entry.get("text") or
-            first_entry.get("active_from") or
-            str(first_entry)
-        )
-
-        if prop_name not in notion_props:
-            missing_fields.append(key)
-            continue
-
-        prop_type = notion_props[prop_name]
-
-        if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(val)}}]}
-        elif prop_type == "rich_text":
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(val)}}]}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(val)}}
-        elif prop_type == "multi_select":
-            if isinstance(val, list):
-                options = [{"name": str(v)} for v in val]
-            else:
-                options = [{"name": str(val)}]
-            properties[prop_name] = {"multi_select": options}
         elif prop_type == "url":
-            properties[prop_name] = {"url": str(val)}
-        elif prop_type == "date":
-            properties[prop_name] = {"date": {"start": str(val)}}
-        elif prop_type == "number":
-            try:
-                properties[prop_name] = {"number": float(val)}
-            except:
-                continue
+            properties[prop_name] = {"url": str(value)}
+        else:
+            continue
 
     if missing_fields:
         print(f"Missing properties in Notion for fields: {missing_fields}")
 
     return properties
 
-def create_notion_item(database_id, properties):
-    url = "https://api.notion.com/v1/pages"
-    payload = {"parent": {"database_id": database_id}, "properties": properties}
+def create_or_update_notion_item(database_id, attio_id, properties):
+    # Include Attio ID for tracking
+    properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
 
-    response = requests.post(url, headers=HEADERS, json=payload)
-    if response.status_code >= 400:
-        print("ERROR FROM NOTION:")
-        print(response.text)
+    # Check if page exists
+    query_url = f"https://api.notion.com/v1/databases/{database_id}/query"
+    query = {"filter": {"property": "Attio ID", "rich_text": {"equals": attio_id}}}
+    response = requests.post(query_url, headers=HEADERS, json=query)
     response.raise_for_status()
-    return response.json()
+    results = response.json().get("results", [])
 
-def sync_companies():
-    companies = get_attio_objects("companies")
-    notion_props = get_notion_properties(DATABASES["companies"])
+    if results:
+        # Update existing page
+        page_id = results[0]["id"]
+        update_url = f"https://api.notion.com/v1/pages/{page_id}"
+        response = requests.patch(update_url, headers=HEADERS, json={"properties": properties})
+        if response.status_code >= 400:
+            print("ERROR UPDATING NOTION PAGE:", response.text)
+        response.raise_for_status()
+        return response.json()
+    else:
+        # Create new page
+        create_url = "https://api.notion.com/v1/pages"
+        payload = {"parent": {"database_id": database_id}, "properties": properties}
+        response = requests.post(create_url, headers=HEADERS, json=payload)
+        if response.status_code >= 400:
+            print("ERROR CREATING NOTION PAGE:", response.text)
+        response.raise_for_status()
+        return response.json()
 
-    for company in companies:
-        properties = build_notion_properties(company, notion_props, "companies")
-        if properties:
-            create_notion_item(DATABASES["companies"], properties)
-        else:
-            print(f"Skipping company {company.get('object_id', 'unknown')} — no matching properties in Notion")
+def sync_object(object_type):
+    print(f"Syncing {object_type}...")
+    objects = get_attio_objects(object_type)
+    notion_props = get_notion_properties(DATABASES[object_type])
+
+    for obj in objects:
+        properties = build_notion_properties(obj, notion_props, object_type)
+        attio_id = obj.get("id") or obj.get("record_id")
+        if not properties:
+            print(f"Skipping {object_type} object {attio_id} — no matching properties in Notion")
+            continue
+        create_or_update_notion_item(DATABASES[object_type], attio_id, properties)
 
 # =========================
 # Main
 # =========================
-
 def main():
-    print("Syncing companies...")
-    sync_companies()
+    for obj_type in ["tasks", "companies", "deals", "campaigns"]:
+        sync_object(obj_type)
     print(f"Sync completed at {datetime.datetime.utcnow().isoformat()}")
 
 if __name__ == "__main__":
