@@ -132,52 +132,60 @@ def get_notion_properties(database_id):
     resp.raise_for_status()
     return {k: v["type"] for k, v in resp.json()["properties"].items()}
 
-def build_notion_properties(attio_obj, notion_props, object_type):
+def build_notion_properties(obj, notion_props, object_type):
     properties = {}
-    mapping = FIELD_MAPPING.get(object_type, {})
-    skip_keys = ["assignees"]  # skip assignees, keep id
 
-    # Top-level fields
-    for key, value in attio_obj.items():
-        if key in skip_keys or value is None:
-            continue
-        prop_name = mapping.get(key, key)
-        if prop_name not in notion_props:
-            continue
-        prop_type = notion_props[prop_name]
+    for prop_name, prop_type in notion_props.items():
+        value = obj.get(prop_name)
 
-        if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
-        elif prop_type == "rich_text":
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-        elif prop_type == "select":
-            # If dict, try use 'title' or fallback string
-            if isinstance(value, dict):
-                value = value.get("title") or str(value)
-            properties[prop_name] = {"select": {"name": str(value)}}
+        # Skip if no value
+        if value is None:
+            continue
+
+        # Handle Select fields
+        if prop_type == "select":
+            # Special case: Completed column
+            if prop_name.lower() == "completed" and isinstance(value, bool):
+                properties[prop_name] = {"select": {"name": "Completed" if value else "Not Completed"}}
+            else:
+                # If value is a dict, try to extract 'title' or 'name'
+                if isinstance(value, dict):
+                    name = value.get("title") or value.get("name") or str(value)
+                else:
+                    name = str(value)
+                properties[prop_name] = {"select": {"name": name}}
+
+        # Handle Multi-select fields
         elif prop_type == "multi_select":
             options = []
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        # For tasks linked records, use target_record_id
-                        options.append({"name": str(v.get("target_record_id", v.get("value", "Unknown")))})
+                        # If it's a record reference, use target_record_id
+                        options.append({"name": str(v.get("target_record_id", v.get("title", "Unknown")))})
                     else:
                         options.append({"name": str(v)})
             else:
-                options = [{"name": str(value)}]
+                options.append({"name": str(value)})
             properties[prop_name] = {"multi_select": options}
-        elif prop_type == "number":
-            try:
-                properties[prop_name] = {"number": float(value)}
-            except:
-                continue
+
+        # Handle Date fields
         elif prop_type == "date":
             properties[prop_name] = {"date": {"start": str(value)}}
+
+        # Handle URL fields
         elif prop_type == "url":
             if str(value).startswith("http"):
                 properties[prop_name] = {"url": str(value)}
+
+        # Handle text/number fields
+        elif prop_type == "text":
+            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+        elif prop_type == "number":
+            properties[prop_name] = {"number": float(value)}
+
     return properties
+
 
 def create_notion_item(database_id, properties):
     try:
