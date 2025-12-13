@@ -154,28 +154,34 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
-
-            if isinstance(value, list):
-                for v in value:
-                    if isinstance(v, dict):
-                        # Attio multi-select always stores under 'option'
-                        option = v.get("option", {})
-                        title = option.get("title")
-                        if title:
-                            options.append({"name": title})
-                    elif isinstance(v, str):
-                        options.append({"name": v})
-            else:
-                if isinstance(value, dict):
-                    option = value.get("option", {})
-                    title = option.get("title")
-                    if title:
-                        options.append({"name": title})
-                else:
-                    options.append({"name": str(value)})
             
+            # Ensure we always have a list
+            values_list = value if isinstance(value, list) else [value]
+            
+            for v in values_list:
+                name = "Unknown"  # default fallback
+                
+                if isinstance(v, dict):
+                    # First try top-level title
+                    if "title" in v and v["title"]:
+                        name = v["title"]
+                    # fallback to option.title (legacy/older format)
+                    elif "option" in v and isinstance(v["option"], dict):
+                        name = v["option"].get("title", "Unknown")
+                    # fallback to target_record_id if present
+                    elif "target_record_id" in v:
+                        name = str(v["target_record_id"])
+                else:
+                    # If it's a string or number directly
+                    name = str(v)
+        
+                # Clean up whitespace and ignore empty strings
+                name = str(name).strip()
+                if name:
+                    options.append({"name": name})
+        
+            # Assign to properties
             properties[prop_name] = {"multi_select": options}
-
 
         elif prop_type == "number":
             try:
