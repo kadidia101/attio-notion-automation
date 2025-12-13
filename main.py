@@ -147,7 +147,8 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+            val_str = str(value)[:2000]  # truncate to 2000 characters
+            properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
         elif prop_type == "select":
             if key == "is_completed":
                 value = "Completed" if value else "Not Completed"
