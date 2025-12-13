@@ -136,24 +136,25 @@ def create_notion_item(database_id, properties):
     response.raise_for_status()
     return response.json()
 
-def sync_tasks():
-    tasks = get_attio_objects("tasks")
-    notion_props = get_notion_properties(DATABASES["tasks"])
+def sync_object(object_type):
+    objects = get_attio_objects(object_type)
+    notion_props = get_notion_properties(DATABASES[object_type])
 
-    for task in tasks:
-        properties = build_notion_properties(task, notion_props, "tasks")
+    for obj in objects:
+        properties = build_notion_properties(obj, notion_props, object_type)
         if properties:
-            create_notion_item(DATABASES["tasks"], properties)
+            create_notion_item(DATABASES[object_type], properties)
         else:
-            print(f"Skipping task {task.get('task_id')} — no matching properties in Notion")
+            print(f"Skipping {object_type} object {obj.get('id', 'unknown')} — no matching properties in Notion")
 
 # =========================
 # Main
 # =========================
 
 def main():
-    print("Syncing tasks...")
-    sync_tasks()
+    for obj_type in ["companies", "deals", "campaigns"]:
+        print(f"Syncing {obj_type}...")
+        sync_object(obj_type)
     print(f"Sync completed at {datetime.datetime.utcnow().isoformat()}")
 
 if __name__ == "__main__":
