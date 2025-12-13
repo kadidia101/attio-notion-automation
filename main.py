@@ -130,7 +130,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
     missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    skip_keys = ["assignees"]
+    skip_keys = ["id", "assignees"]
 
     # ==========================
     # Extract record ID for deduplication
