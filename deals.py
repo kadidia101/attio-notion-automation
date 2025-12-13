@@ -97,18 +97,28 @@ def extract_value(values, slug):
     entry = entries[0]
     attr_type = entry.get("attribute_type")
 
-    # Deal stage (status)
+    # ---- STATUS (Deal Stage) ----
     if attr_type == "status":
         return entry.get("status", {}).get("title")
 
-    # Currency (Deal Value)
+    # ---- CURRENCY (Deal Value) ----
     if attr_type == "currency":
-        currency = entry.get("currency_value", {})
-        return currency.get("amount")
+        # Case 1: currency_value is a number (DEALS)
+        if isinstance(entry.get("currency_value"), (int, float)):
+            return entry.get("currency_value")
 
-    # Default
+        # Case 2: currency_value is an object (COMPANIES / others)
+        if isinstance(entry.get("currency_value"), dict):
+            return entry["currency_value"].get("amount")
+
+        return None
+
+    # ---- TIMESTAMP ----
+    if attr_type == "timestamp":
+        return entry.get("value")
+
+    # ---- DEFAULT ----
     return entry.get("value")
-
 
 def build_notion_properties(deal, notion_props):
     properties = {}
