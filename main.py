@@ -155,29 +155,22 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
-            values_list = value if isinstance(value, list) else [value]
         
-            # DEBUG: print the raw values coming from Attio
-            print(f"DEBUG: Raw multi_select values for {prop_name}: {values_list}")
-        
-            for v in values_list:
-                name = "Unknown"
-                if isinstance(v, dict):
-                    if "title" in v and v["title"]:
-                        name = v["title"]
-                    elif "option" in v and isinstance(v["option"], dict):
-                        name = v["option"].get("title", "Unknown")
-                    elif "target_record_id" in v:
-                        name = str(v["target_record_id"])
-                else:
-                    name = str(v)
-        
-                name = str(name).strip()
-                if name:
+            if isinstance(value, list):
+                for v in value:
+                    if isinstance(v, dict):
+                        # Use only the top-level 'title' for Attio multi-selects
+                        name = v.get("title", "Unknown")
+                    else:
+                        name = str(v)
                     options.append({"name": name})
+            else:
+                options.append({"name": str(value)})
         
-            print(f"DEBUG: Processed options for Notion multi_select {prop_name}: {options}")
             properties[prop_name] = {"multi_select": options}
+        
+            # Debug: show exactly what will be sent to Notion
+            print(f"DEBUG multi_select for {prop_name}: {properties[prop_name]}")
 
         elif prop_type == "number":
             try:
