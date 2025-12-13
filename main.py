@@ -16,7 +16,7 @@ DATABASES = {
 # Field mapping: Attio field -> Notion property
 # =========================
 FIELD_MAPPING_TASKS = {
-    "name": "Content",
+    "content_plaintext": "Content",
     "is_completed": "Completed?",       # Notion select
     "deadline_at": "Due Date",
     "linked_records": "Linked Records",
