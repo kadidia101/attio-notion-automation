@@ -86,6 +86,7 @@ HEADERS_ATTIO = {
 # =========================
 # Helper functions
 # =========================
+
 def get_attio_objects(object_type, limit=100):
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
@@ -109,7 +110,6 @@ def get_attio_objects(object_type, limit=100):
 
         return all_records
 
-
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
@@ -117,71 +117,57 @@ def get_notion_properties(database_id):
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
 
-
 def build_notion_properties(attio_obj, notion_props, object_type):
-    """
-    Builds a Notion properties dict from an Attio object.
-    - Extracts record_id from the id dict for all object types.
-    - Maps it to the Notion column 'Attio ID'.
-    - Skips 'id' and 'assignees'.
-    - Safely converts multi-select dicts to strings.
-    """
     properties = {}
-    missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    skip_keys = ["id", "assignees"]
-
-    # ==========================
-    # Extract record ID for deduplication
-    # ==========================
-    id_obj = attio_obj.get("id")
+    # Extract Attio ID
+    id_obj = attio_obj.get("id", {})
     if object_type == "tasks":
         attio_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
     else:
-        attio_id = id_obj.get("redord_id") if isinstance(id_obj, dict) else str(id_obj)
+        attio_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
-    if attio_id and "Attio ID" in notion_props:
-        properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
-    else:
-        print(f"WARNING: {object_type} missing ID for Attio ID mapping:", attio_obj)
+    if "Attio ID" in notion_props:
+        properties["Attio ID"] = {"rich_text": [{"text": {"content": str(attio_id)}}]}
 
-    # ==========================
-    # Generic field mapping
-    # ==========================
+    # Skip assignees
+    skip_keys = ["assignees"]
+
+    # Top-level fields
     for key, value in attio_obj.items():
-        if key in skip_keys or value is None or key == "values":
+        if key in skip_keys or value is None or key == "values" or key == "id":
             continue
 
         prop_name = mapping.get(key, key)
         if prop_name not in notion_props:
-            missing_fields.append(key)
             continue
 
-        # Convert dict values to string if necessary
-        if isinstance(value, dict):
-            value = value.get("id") or value.get("record_id") or str(value)
-
         prop_type = notion_props[prop_name]
-
         if prop_type == "title":
             properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
         elif prop_type == "select":
+            if key == "is_completed":
+                value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
             if isinstance(value, list):
                 for v in value:
                     if isinstance(v, dict):
-                        option_str = v.get("target_record_id") or v.get("id") or str(v)
+                        if "option" in v and "title" in v["option"]:
+                            option_str = str(v["option"]["title"])
+                        elif "target_record_id" in v:
+                            option_str = str(v["target_record_id"])
+                        else:
+                            option_str = str(v)
                     else:
                         option_str = str(v)
                     options.append({"name": option_str})
             else:
-                option_str = str(value)
-                options = [{"name": option_str}]
+                options = [{"name": str(value)}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
@@ -193,9 +179,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "url":
             properties[prop_name] = {"url": str(value)}
 
-    # ==========================
-    # Handle 'values' sub-fields
-    # ==========================
+    # 'values' sub-fields
     values = attio_obj.get("values", {})
     for key, prop_name in mapping.items():
         if key not in values or not values[key]:
@@ -204,7 +188,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         val = first_entry.get("value") or first_entry.get("text") or str(first_entry)
 
         if prop_name not in notion_props:
-            missing_fields.append(key)
             continue
 
         prop_type = notion_props[prop_name]
@@ -219,13 +202,17 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             if isinstance(val, list):
                 for v in val:
                     if isinstance(v, dict):
-                        option_str = v.get("target_record_id") or v.get("id") or str(v)
+                        if "option" in v and "title" in v["option"]:
+                            option_str = str(v["option"]["title"])
+                        elif "target_record_id" in v:
+                            option_str = str(v["target_record_id"])
+                        else:
+                            option_str = str(v)
                     else:
                         option_str = str(v)
                     options.append({"name": option_str})
             else:
-                option_str = str(val)
-                options = [{"name": option_str}]
+                options = [{"name": str(val)}]
             properties[prop_name] = {"multi_select": options}
         elif prop_type == "number":
             try:
@@ -237,34 +224,11 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "url":
             properties[prop_name] = {"url": str(val)}
 
-    if missing_fields:
-        print(f"Missing properties in Notion for fields: {missing_fields}")
-
     return properties
-
-def find_notion_page_by_record_id(database_id, record_id):
-    if not record_id:
-        print("WARNING: Attio ID is empty, skipping query")
-        return None
-
-    url = f"https://api.notion.com/v1/databases/{database_id}/query"
-    payload = {
-        "filter": {
-            "property": "Attio ID",
-            "rich_text": {"equals": str(record_id)}
-        }
-    }
-
-    response = requests.post(url, headers=HEADERS, json=payload)
-    response.raise_for_status()
-    results = response.json().get("results", [])
-    return results[0] if results else None
-
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
     payload = {"parent": {"database_id": database_id}, "properties": properties}
-
     response = requests.post(url, headers=HEADERS, json=payload)
     if response.status_code >= 400:
         print("ERROR FROM NOTION (create):")
@@ -272,30 +236,37 @@ def create_notion_item(database_id, properties):
     response.raise_for_status()
     return response.json()
 
+def find_notion_page_by_attio_id(database_id, attio_id):
+    url = f"https://api.notion.com/v1/databases/{database_id}/query"
+    payload = {
+        "filter": {
+            "property": "Attio ID",
+            "rich_text": {
+                "equals": attio_id
+            }
+        }
+    }
+    response = requests.post(url, headers=HEADERS, json=payload)
+    response.raise_for_status()
+    results = response.json().get("results", [])
+    return results[0] if results else None
 
-def update_notion_item(page_id, properties):
+def update_notion_page(page_id, properties):
     url = f"https://api.notion.com/v1/pages/{page_id}"
     payload = {"properties": properties}
-
     response = requests.patch(url, headers=HEADERS, json=payload)
     if response.status_code >= 400:
-        print("ERROR FROM NOTION (update):")
+        print("ERROR UPDATING NOTION PAGE:")
         print(response.text)
     response.raise_for_status()
-
+    return response.json()
 
 def sync_object(object_type):
-    """
-    Syncs Attio objects to Notion, avoiding duplicates.
-    - Extracts correct record_id (task_id for tasks, record_id for others)
-    - Checks Notion for existing page with same Attio ID
-    - Updates existing page or creates a new one
-    """
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        # Extract the correct record_id for deduplication
+        # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
@@ -306,17 +277,11 @@ def sync_object(object_type):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # Build Notion properties (Attio ID is automatically included)
         properties = build_notion_properties(obj, notion_props, object_type)
         if not properties:
             continue
 
-        # Check if page already exists in Notion
-        existing_page = find_notion_page_by_record_id(
-            DATABASES[object_type],
-            record_id
-        )
-
+        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
             update_notion_page(existing_page["id"], properties)
             print(f"Updated {object_type}: {record_id}")
@@ -324,13 +289,11 @@ def sync_object(object_type):
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
 
-
 # =========================
-# Continuous runner
+# Continuous sync loop
 # =========================
 def main_continuous():
-    sleep_minutes = 15
-
+    sleep_minutes = 15  # adjust interval as needed
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
@@ -343,7 +306,6 @@ def main_continuous():
 
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
-
 
 if __name__ == "__main__":
     main_continuous()
