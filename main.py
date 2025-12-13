@@ -15,20 +15,30 @@ DATABASES = {
 # =========================
 # Field mapping: Attio field -> Notion property
 # =========================
-FIELD_MAPPING_TASKS = {
-    "content_plaintext": "Content",
-    "is_completed": "Completed?",       # Notion select
-    "deadline_at": "Due Date",
-    "linked_records": "Linked Records",
-    "assignees": "Assignees",
-    "created_by_actor": "Created By",
-    "created_at": "Created At"
-}
 
 FIELD_MAPPING = {
-    "tasks": FIELD_MAPPING_TASKS
+    "tasks": {
+        "content_plaintext": "Content",
+        "is_completed": "Completed?",  # Notion select
+        "deadline_at": "Due Date",
+        "linked_records": "Linked Records",
+        "created_by_actor": "Created By",
+        "created_at": "Created At"
+    },
+    "companies": {
+        "name": "Company",
+        "categories": "Categories", #select
+        "linkedin": "LinkedIn", #text
+        "twitter": "Twitter", #text
+        "domains": "Domains", #url?
+        "description": "Description", #text
+    },
+    "deals": {
+        "name": "Deal",
+        "stage": "Deal Stage",
+        "value": "Deal Value"
+    }
 }
-
 # =========================
 # Headers
 # =========================
