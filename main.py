@@ -27,24 +27,26 @@ FIELD_MAPPING = {
         "linked_records": "Linked Records",
         "assignees": "Assignees",
         "created_by_actor": "Created By",
-        "created_at": "Created At"
+        "created_at": "Created At",
+        "record_id": "Attio ID"        # text
     },
     "companies": {
-        "record_id": "Attio ID",        # text
         "name": "Company",             # title
         "categories": "Categories",    # multi_select
         "linkedin": "LinkedIn",        # text
         "twitter": "Twitter",          # text
         "web_url": "Domains",          # url/text
         "description": "Description",  # rich_text, max 2000 chars
-        "created_at": "Created At"     # date
+        "created_at": "Created At",     # date
+        "record_id": "Attio ID"        # text
     },
     "deals": {
         "name": "Deal",                 # title
         "stage": "Deal Stage",          # select
         "value": "Deal Value",          # number
         "created_at": "Created At",     # date
-        "web_url": "Website"            # url
+        "web_url": "Website",            # url
+        "record_id": "Attio ID"        # text
     },
     "campaigns": {
         "role": "Campaign",
@@ -63,7 +65,8 @@ FIELD_MAPPING = {
         "campaign_link_views": "Campaign Link Views",
         "region": "Region",
         "institute_type": "Institute Type",
-        "organization_type": "Organization Type"
+        "organization_type": "Organization Type",
+        "record_id": "Attio ID"        # text
     }
 }
 
@@ -116,43 +119,30 @@ def get_notion_properties(database_id):
 
 
 def build_notion_properties(attio_obj, notion_props, object_type):
+    """
+    Builds a Notion properties dict from an Attio object.
+    Handles record_id as a normal mapped field and ensures it is a string.
+    """
     properties = {}
     missing_fields = []
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    skip_keys = ["id", "assignees"]  # keep id skipped in generic loop
-
-    # ==========================
-    # Explicitly handle record_id / Attio ID
-    # ==========================
-    record_id_obj = attio_obj.get("record_id") or attio_obj.get("id")
-    record_id = None
-
-    if isinstance(record_id_obj, dict):
-        record_id = record_id_obj.get("id") or str(record_id_obj)
-    elif record_id_obj is not None:
-        record_id = str(record_id_obj)
-
-    if record_id:
-        if "Attio ID" in notion_props:
-            properties["Attio ID"] = {
-                "rich_text": [{"text": {"content": record_id}}]
-            }
-        else:
-            print("WARNING: Attio ID property not found in Notion database.")
-
-    # ==========================
-    # Generic field mapping
-    # ==========================
-    # Top-level fields
+    # Loop over all top-level Attio keys
     for key, value in attio_obj.items():
-        if key in skip_keys or value is None or key == "values":
+        if value is None or key == "values":
             continue
 
-        prop_name = mapping.get(key, key)
-        if prop_name not in notion_props:
+        prop_name = mapping.get(key)
+        if not prop_name or prop_name not in notion_props:
             missing_fields.append(key)
             continue
+
+        # If value is a dict (e.g., record_id may be {"id": "..."}), extract string
+        if isinstance(value, dict):
+            if "id" in value:
+                value = value["id"]
+            else:
+                value = str(value)
 
         prop_type = notion_props[prop_name]
 
@@ -161,8 +151,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "rich_text":
             properties[prop_name] = {"rich_text": [{"text": {"content": str(value)}}]}
         elif prop_type == "select":
-            if key == "is_completed":
-                value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             if isinstance(value, list):
@@ -180,9 +168,7 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "url":
             properties[prop_name] = {"url": str(value)}
 
-    # ==========================
-    # 'values' sub-fields
-    # ==========================
+    # Handle sub-fields in 'values'
     values = attio_obj.get("values", {})
     for key, prop_name in mapping.items():
         if key not in values or not values[key]:
