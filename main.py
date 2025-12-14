@@ -208,27 +208,24 @@ def build_notion_properties(obj, notion_props, object_type):
         elif prop_type == "multi_select":
             options = []
         
-            # Make sure value is a list
+            # Ensure value is a list
             values_list = value if isinstance(value, list) else [value]
         
             for v in values_list:
-                title = "Unknown"  # default fallback
-        
-                if isinstance(v, dict):
-                    # For Attio-style select (like companies categories)
-                    if "option" in v and isinstance(v["option"], dict):
-                        title = v["option"].get("title", "Unknown")
-                    # For other dict formats (like tasks), maybe top-level 'title' or 'target_record_id'
-                    else:
-                        title = v.get("title") or v.get("target_record_id") or "Unknown"
+                # For Attio-style select objects
+                if isinstance(v, dict) and "option" in v and isinstance(v["option"], dict):
+                    title = v["option"].get("title", "Unknown")
+                # Fallback for other dicts (like tasks)
+                elif isinstance(v, dict):
+                    title = v.get("title") or v.get("target_record_id") or "Unknown"
                 else:
-                    # If v is just a string/number
                     title = str(v)
         
                 title = str(title).strip()
                 if title:
                     options.append({"name": title})
         
+            # Only assign if there’s something to send
             if options:
                 properties[notion_name] = {"multi_select": options}
 
