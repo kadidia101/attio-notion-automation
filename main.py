@@ -154,6 +154,13 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
+            print("\n================ MULTI-SELECT DEBUG ================")
+            print(f"Object type: {object_type}")
+            print(f"Property name: {prop_name}")
+            print("Raw Attio value:")
+            print(value)
+            print("Value type:", type(value))
+            print("====================================================\n")
             options = []
         
             if isinstance(value, list):
@@ -168,9 +175,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                 options.append({"name": str(value)})
         
             properties[prop_name] = {"multi_select": options}
-        
-            # Debug: show exactly what will be sent to Notion
-            print(f"DEBUG multi_select for {prop_name}: {properties[prop_name]}")
 
         elif prop_type == "number":
             try:
