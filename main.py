@@ -148,14 +148,7 @@ def get_attio_attribute_option_map(object_type):
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
     values = obj.get("values", {})
-
-    if DEBUG:
-        print("\n--- Debugging field mapping ---")
-        print("Attio fields:", list(obj.keys()))
-        print("Notion properties:", list(notion_props.keys()))
-        print("Values:", values)
-        print("--- end debug ---\n")
-
+    
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
