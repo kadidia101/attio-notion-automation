@@ -178,8 +178,14 @@ def build_notion_properties(attio_obj, notion_props, object_type):
             val_str = str(value)[:2000]  # truncate to 2000 characters
             properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
         elif prop_type == "select":
-            if key == "is_completed":
+            # Special case: Attio status object
+            if isinstance(value, dict) and "status" in value and "title" in value["status"]:
+                value = value["status"]["title"]
+            # Handle your Completed/Not Completed field
+            elif key == "is_completed":
                 value = "Completed" if value else "Not Completed"
+            properties[prop_name] = {"select": {"name": str(value)}}
+
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             options = []
