@@ -154,13 +154,6 @@ def build_notion_properties(attio_obj, notion_props, object_type):
                 value = "Completed" if value else "Not Completed"
             properties[prop_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
-            print("\n================ MULTI-SELECT DEBUG ================")
-            print(f"Object type: {object_type}")
-            print(f"Property name: {prop_name}")
-            print("Raw Attio value:")
-            print(value)
-            print("Value type:", type(value))
-            print("====================================================\n")
             options = []
         
             if isinstance(value, list):
@@ -286,6 +279,10 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
+        if object_type == "companies" and "categories" in obj:
+            print("\n========== RAW ATTIO CATEGORIES ==========")
+            print(obj["categories"])
+            print("=========================================\n")
         # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
