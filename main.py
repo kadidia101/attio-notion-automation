@@ -267,14 +267,36 @@ def build_notion_properties(attio_obj, notion_props, object_type):
 
     return properties
 
+#def create_notion_item(database_id, properties):
+#    url = "https://api.notion.com/v1/pages"
+#    
+#    payload = {"parent": {"database_id": database_id}, "properties": properties}
+#    response = requests.post(url, headers=HEADERS, json=payload)
+#    if response.status_code >= 400:
+#        print("ERROR FROM NOTION (create):")
+#        print(response.text)
+#    response.raise_for_status()
+#    return response.json()
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
-    payload = {"parent": {"database_id": database_id}, "properties": properties}
+
+    payload = {
+        "parent": {"database_id": database_id},
+        "properties": properties
+    }
+
     response = requests.post(url, headers=HEADERS, json=payload)
+
     if response.status_code >= 400:
-        print("ERROR FROM NOTION (create):")
-        print(response.text)
-    response.raise_for_status()
+        print("\n❌ ERROR FROM NOTION (create)")
+        print("Status:", response.status_code)
+        print("Response:", response.text)
+        print("\n🔎 PAYLOAD SENT TO NOTION:")
+        print(payload)
+        print("=====================================\n")
+        return None  # 👈 do NOT raise, let sync continue
+
+    print("✅ Created new Notion page")
     return response.json()
 
 def find_notion_page_by_attio_id(database_id, attio_id):
