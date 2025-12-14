@@ -87,7 +87,7 @@ HEADERS_ATTIO = {
 # Helper functions
 # =========================
 
-def get_attio_objects(object_type, limit=50):
+def get_attio_objects(object_type, limit=1):
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
         response = requests.get(url, headers=HEADERS_ATTIO)
@@ -267,36 +267,14 @@ def build_notion_properties(attio_obj, notion_props, object_type):
 
     return properties
 
-#def create_notion_item(database_id, properties):
-#    url = "https://api.notion.com/v1/pages"
-#    
-#    payload = {"parent": {"database_id": database_id}, "properties": properties}
-#    response = requests.post(url, headers=HEADERS, json=payload)
-#    if response.status_code >= 400:
-#        print("ERROR FROM NOTION (create):")
-#        print(response.text)
-#    response.raise_for_status()
-#    return response.json()
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
-
-    payload = {
-        "parent": {"database_id": database_id},
-        "properties": properties
-    }
-
+    payload = {"parent": {"database_id": database_id}, "properties": properties}
     response = requests.post(url, headers=HEADERS, json=payload)
-
     if response.status_code >= 400:
-        print("\n❌ ERROR FROM NOTION (create)")
-        print("Status:", response.status_code)
-        print("Response:", response.text)
-        print("\n🔎 PAYLOAD SENT TO NOTION:")
-        print(payload)
-        print("=====================================\n")
-        return None  # 👈 do NOT raise, let sync continue
-
-    print("✅ Created new Notion page")
+        print("ERROR FROM NOTION (create):")
+        print(response.text)
+    response.raise_for_status()
     return response.json()
 
 def find_notion_page_by_attio_id(database_id, attio_id):
