@@ -144,6 +144,32 @@ def get_attio_attribute_option_map(object_type):
             }
 
     return option_map
+def extract_value(values, slug):
+    entries = values.get(slug, [])
+    if not entries:
+        return None
+
+    entry = entries[0]
+    attr_type = entry.get("attribute_type")
+
+    # ---- STATUS / SELECT ----
+    if attr_type in ("status", "select"):
+        return entry.get("status", {}).get("title") or entry.get("option", {}).get("title")
+
+    # ---- TIMESTAMP / DATE ----
+    if attr_type == "timestamp":
+        return entry.get("value")
+
+    # ---- CURRENCY / NUMBER ----
+    if attr_type == "currency":
+        if isinstance(entry.get("currency_value"), (int, float)):
+            return entry.get("currency_value")
+        if isinstance(entry.get("currency_value"), dict):
+            return entry["currency_value"].get("amount")
+        return None
+
+    # ---- DEFAULT ----
+    return entry.get("value")
 
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
