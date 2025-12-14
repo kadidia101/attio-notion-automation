@@ -230,7 +230,7 @@ def build_notion_properties(obj, notion_props, object_type):
                     options.append({"name": title})
         
             if options:
-                properties[prop_name] = {"multi_select": options}
+                properties[notion_name] = {"multi_select": options}
 
         # number
         elif prop_type == "number":
