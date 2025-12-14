@@ -116,6 +116,34 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
+def get_attio_attribute_option_map(object_type):
+    """
+    Returns:
+    {
+      "categories": {
+        "option_id_1": "B2B",
+        "option_id_2": "B2C"
+      }
+    }
+    """
+    url = f"https://api.attio.com/v2/objects/{object_type}/attributes"
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+
+    option_map = {}
+
+    for attr in response.json().get("data", []):
+        slug = attr.get("slug")
+        options = attr.get("options", [])
+
+        if slug and options:
+            option_map[slug] = {
+                opt["id"]: opt["title"]
+                for opt in options
+                if "id" in opt and "title" in opt
+            }
+
+    return option_map
 
 def build_notion_properties(attio_obj, notion_props, object_type):
     properties = {}
@@ -156,28 +184,28 @@ def build_notion_properties(attio_obj, notion_props, object_type):
         elif prop_type == "multi_select":
             options = []
         
+            attr_options = ATTRIBUTE_OPTION_MAP.get(object_type, {}).get(key, {})
+        
             if isinstance(value, list):
                 for v in value:
-                    if isinstance(v, dict):
-                        # Use only the top-level 'title' for Attio multi-selects
-                        name = v.get("title", "Unknown")
-                    else:
-                        name = str(v)
-                    options.append({"name": name})
-            else:
-                options.append({"name": str(value)})
+                    option_id = (
+                        v.get("option", {})
+                         .get("id", {})
+                         .get("option_id")
+                    )
         
-            properties[prop_name] = {"multi_select": options}
+                    title = attr_options.get(option_id)
+        
+                    if title:
+                        options.append({"name": title})
+                    else:
+                        print(
+                            f"⚠️ Unknown option_id for {object_type}.{key}: {option_id}"
+                        )
+        
+            if options:
+                properties[prop_name] = {"multi_select": options}
 
-        elif prop_type == "number":
-            try:
-                properties[prop_name] = {"number": float(value)}
-            except:
-                continue
-        elif prop_type == "date":
-            properties[prop_name] = {"date": {"start": str(value)}}
-        elif prop_type == "url":
-            properties[prop_name] = {"url": str(value)}
 
     # 'values' sub-fields
     values = attio_obj.get("values", {})
@@ -311,6 +339,12 @@ def sync_object(object_type):
 # =========================
 # Continuous sync loop
 # =========================
+ATTRIBUTE_OPTION_MAP = {
+    "companies": get_attio_attribute_option_map("companies"),
+    # add later if needed:
+    # "deals": get_attio_attribute_option_map("deals"),
+}
+
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
     while True:
