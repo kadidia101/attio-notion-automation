@@ -207,17 +207,31 @@ def build_notion_properties(obj, notion_props, object_type):
         # multi_select
         elif prop_type == "multi_select":
             options = []
-            attr_options = ATTRIBUTE_OPTION_MAP.get(object_type, {}).get(slug, {})
-            if isinstance(value, list):
-                for v in value:
-                    option_id = v.get("option", {}).get("id", {}).get("option_id")
-                    title = attr_options.get(option_id)
-                    if title:
-                        options.append({"name": title})
+        
+            # Make sure value is a list
+            values_list = value if isinstance(value, list) else [value]
+        
+            for v in values_list:
+                title = "Unknown"  # default fallback
+        
+                if isinstance(v, dict):
+                    # For Attio-style select (like companies categories)
+                    if "option" in v and isinstance(v["option"], dict):
+                        title = v["option"].get("title", "Unknown")
+                    # For other dict formats (like tasks), maybe top-level 'title' or 'target_record_id'
                     else:
-                        print(f"⚠️ Unknown option_id for {object_type}.{slug}: {option_id}")
+                        title = v.get("title") or v.get("target_record_id") or "Unknown"
+                else:
+                    # If v is just a string/number
+                    title = str(v)
+        
+                title = str(title).strip()
+                if title:
+                    options.append({"name": title})
+        
             if options:
-                properties[notion_name] = {"multi_select": options}
+                properties[prop_name] = {"multi_select": options}
+
         # number
         elif prop_type == "number":
             try:
@@ -322,8 +336,8 @@ def main_continuous():
            #     sync_object(obj_type)
            # print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
-                if obj_type in ["tasks", "companies"]:
-                    print("Skipping tasks and companies for now...")
+                if obj_type in ["tasks", "deals"]:
+                    print("Skipping tasks and deals...")
                     continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
