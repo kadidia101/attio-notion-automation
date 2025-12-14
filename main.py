@@ -145,131 +145,73 @@ def get_attio_attribute_option_map(object_type):
 
     return option_map
 
-def build_notion_properties(attio_obj, notion_props, object_type):
+def build_notion_properties(obj, notion_props, object_type):
     properties = {}
+    values = obj.get("values", {})
+
+    if DEBUG:
+        print("\n--- Debugging field mapping ---")
+        print("Attio fields:", list(obj.keys()))
+        print("Notion properties:", list(notion_props.keys()))
+        print("Values:", values)
+        print("--- end debug ---\n")
+
     mapping = FIELD_MAPPING.get(object_type, {})
 
-    # Extract Attio ID
-    id_obj = attio_obj.get("id", {})
-    if object_type == "tasks":
-        attio_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
-    else:
-        attio_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
+    for slug, notion_name in mapping.items():
+        # top-level field
+        if slug in obj:
+            value = obj[slug]
+        else:
+            value = extract_value(values, slug)
 
-    if "Attio ID" in notion_props:
-        properties["Attio ID"] = {"rich_text": [{"text": {"content": str(attio_id)}}]}
-
-    # Skip assignees
-    skip_keys = ["assignees"]
-
-    # Top-level fields
-    for key, value in attio_obj.items():
-        if key in skip_keys or value is None or key == "values" or key == "id":
+        if value is None or notion_name not in notion_props:
             continue
 
-        prop_name = mapping.get(key, key)
-        if prop_name not in notion_props:
-            continue
+        prop_type = notion_props[notion_name]
 
-        prop_type = notion_props[prop_name]
+        # title
         if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(value)}}]}
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
+        # rich_text
         elif prop_type == "rich_text":
-            val_str = str(value)[:2000]  # truncate to 2000 characters
-            properties[prop_name] = {"rich_text": [{"text": {"content": val_str}}]}
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
+        # select
         elif prop_type == "select":
-            # Special case: Attio status object
-            if isinstance(value, dict) and "status" in value and "title" in value["status"]:
-                value = value["status"]["title"]
-            # Handle your Completed/Not Completed field
-            elif key == "is_completed":
+            # handle Attio status objects
+            if isinstance(value, dict) and "status" in value:
+                value = value["status"].get("title")
+            # handle completed flag
+            elif slug == "is_completed":
                 value = "Completed" if value else "Not Completed"
-            properties[prop_name] = {"select": {"name": str(value)}}
-
-            properties[prop_name] = {"select": {"name": str(value)}}
+            properties[notion_name] = {"select": {"name": str(value)}}
+        # multi_select
         elif prop_type == "multi_select":
             options = []
-        
-            attr_options = ATTRIBUTE_OPTION_MAP.get(object_type, {}).get(key, {})
-        
+            attr_options = ATTRIBUTE_OPTION_MAP.get(object_type, {}).get(slug, {})
             if isinstance(value, list):
                 for v in value:
-                    option_id = (
-                        v.get("option", {})
-                         .get("id", {})
-                         .get("option_id")
-                    )
-        
+                    option_id = v.get("option", {}).get("id", {}).get("option_id")
                     title = attr_options.get(option_id)
-        
                     if title:
                         options.append({"name": title})
                     else:
-                        print(
-                            f"⚠️ Unknown option_id for {object_type}.{key}: {option_id}"
-                        )
-        
+                        print(f"⚠️ Unknown option_id for {object_type}.{slug}: {option_id}")
             if options:
-                properties[prop_name] = {"multi_select": options}
-
-
-    # 'values' sub-fields
-    values = attio_obj.get("values", {})
-    for key, prop_name in mapping.items():
-        if key not in values or not values[key]:
-            continue
-        first_entry = values[key][0] if isinstance(values[key], list) else values[key]
-        val = first_entry.get("value") or first_entry.get("text") or str(first_entry)
-
-        if prop_name not in notion_props:
-            continue
-
-        prop_type = notion_props[prop_name]
-        if prop_type == "title":
-            properties[prop_name] = {"title": [{"text": {"content": str(val)}}]}
-        elif prop_type == "rich_text":
-            properties[prop_name] = {"rich_text": [{"text": {"content": str(val)}}]}
-        elif prop_type == "select":
-            properties[prop_name] = {"select": {"name": str(val)}}
-        elif prop_type == "multi_select":
-            options = []
-        
-            # Make sure value is always a list
-            values = value if isinstance(value, list) else [value]
-        
-            for v in values:
-                name = "Unknown"  # default fallback
-        
-                if isinstance(v, dict):
-                    # Attio-style nested option
-                    if "option" in v and isinstance(v["option"], dict):
-                        name = v["option"].get("title", "Unknown")
-                    else:
-                        # Fallback to title or target_record_id at top level
-                        name = v.get("title") or v.get("target_record_id") or "Unknown"
-                else:
-                    # v is just a string, number, etc.
-                    name = str(v)
-        
-                # Always convert to string and strip whitespace
-                name = str(name).strip()
-        
-                # Only append if non-empty
-                if name:
-                    options.append({"name": name})
-        
-            # Notion expects {"multi_select": [ {"name": "string"}, ... ]}
-            properties[prop_name] = {"multi_select": options}
-
+                properties[notion_name] = {"multi_select": options}
+        # number
         elif prop_type == "number":
             try:
-                properties[prop_name] = {"number": float(val)}
+                properties[notion_name] = {"number": float(value)}
             except:
                 continue
+        # date
         elif prop_type == "date":
-            properties[prop_name] = {"date": {"start": str(val)}}
+            properties[notion_name] = {"date": {"start": str(value)}}
+        # url
         elif prop_type == "url":
-            properties[prop_name] = {"url": str(val)}
+            if isinstance(value, str) and value.startswith("http"):
+                properties[notion_name] = {"url": value}
 
     return properties
 
