@@ -381,7 +381,7 @@ def main_continuous():
                     sync_object(obj_type)  # don’t pass updated_since
                 
                 # Update last sync timestamp
-                last_sync[obj_type] = datetime.datetime.utcnow().isoformat(
+                last_sync[obj_type] = datetime.datetime.utcnow().isoformat()
         except Exception as e:
             print(f"Error during sync: {e}")
         print(f"Sleeping for {sleep_minutes} minutes...\n")
