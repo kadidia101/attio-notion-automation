@@ -417,7 +417,7 @@ def main_continuous():
 
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
-
+        LAST_SYNC_FILE = "last_sync.json"
         # --- Load last sync safely ---
         last_sync = {}  # default empty dict
         if os.path.exists(LAST_SYNC_FILE):
