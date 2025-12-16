@@ -327,17 +327,30 @@ def get_all_notion_pages(database_id):
     return all_pages
 
 def sync_object(object_type, updated_since=None):
+    start_time = time.time()
+    print(f"\n--- Starting sync for {object_type} ---")
+
     # 1️⃣ Fetch Attio objects
+    t0 = time.time()
     objects = get_attio_objects(object_type, updated_since=updated_since)
+    t1 = time.time()
+    print(f"Fetched {len(objects)} {object_type} from Attio in {t1-t0:.2f} sec")
+
     if not objects:
-        print(f"No {object_type} to sync.")
         return
 
     # 2️⃣ Get Notion properties
+    t2 = time.time()
     notion_props = get_notion_properties(DATABASES[object_type])
+    t3 = time.time()
+    print(f"Fetched Notion properties in {t3-t2:.2f} sec")
 
-    # 3️⃣ Fetch all existing Notion pages once
+    # 3️⃣ Fetch all existing Notion pages
+    t4 = time.time()
     existing_pages = get_all_notion_pages(DATABASES[object_type])
+    t5 = time.time()
+    print(f"Fetched {len(existing_pages)} existing pages from Notion in {t5-t4:.2f} sec")
+
     attio_id_to_page = {}
     for page in existing_pages:
         attio_id_prop = page["properties"].get("Attio ID", {}).get("rich_text", [])
@@ -346,14 +359,12 @@ def sync_object(object_type, updated_since=None):
             attio_id_to_page[attio_id] = page["id"]
 
     # 4️⃣ Loop through Attio objects
-    for obj in objects:
+    for i, obj in enumerate(objects, 1):
+        t_obj_start = time.time()
+
         # Extract record_id
         id_obj = obj.get("id", {})
-        if object_type == "tasks":
-            record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
-        else:
-            record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
-
+        record_id = id_obj.get("task_id") if object_type == "tasks" else id_obj.get("record_id")
         if not record_id:
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
@@ -363,14 +374,23 @@ def sync_object(object_type, updated_since=None):
         if not properties:
             continue
 
-        # Check if page exists using dict lookup
+        # Check if page exists
         page_id = attio_id_to_page.get(record_id)
+        t_api_start = time.time()
         if page_id:
             update_notion_page(page_id, properties)
-            print(f"Updated {object_type}: {record_id}")
+            action = "Updated"
         else:
             create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {record_id}")
+            action = "Created"
+        t_api_end = time.time()
+
+        t_obj_end = time.time()
+        print(f"{i}/{len(objects)}: {action} {object_type} {record_id} "
+              f"(properties build: {t_api_start-t_obj_start:.2f}s, API call: {t_api_end-t_api_start:.2f}s, total: {t_obj_end-t_obj_start:.2f}s)")
+
+    total_time = time.time() - start_time
+    print(f"--- Finished sync for {object_type} in {total_time:.2f} sec ---\n")
 
 # =========================
 # Last sync storage
