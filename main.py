@@ -219,28 +219,20 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
         prop_type = notion_props[notion_name]
 
         # --- handle people ---
-        if slug in ["assignees", "deal_owner"] and people_lookup:
-            if isinstance(value, list):
-                notion_people = []
-                for v in value:
-                    email = None
-                    if isinstance(v, dict):
-                        email = v.get("email")
-                    elif isinstance(v, str):
-                        email = v
-                    if email and email in people_lookup:
-                        notion_people.append({"id": people_lookup[email]})
-                if notion_people:
-                    properties[notion_name] = {"people": notion_people}
-            else:
-                email = None
-                if isinstance(value, dict):
-                    email = value.get("email")
-                elif isinstance(value, str):
-                    email = value
+        if slug in ["assignees", "deal_owner", "created_by_actor"] and people_lookup:
+            notion_people = []
+            values_list = value if isinstance(value, list) else [value]
+            for v in values_list:
+                # Try email first
+                email = v.get("email") if isinstance(v, dict) else None
                 if email and email in people_lookup:
-                    properties[notion_name] = {"people": [{"id": people_lookup[email]}]}
-            continue
+                    notion_people.append({"id": people_lookup[email]})
+                # Fallback: match by name (name must be key in people_lookup)
+                elif isinstance(v, dict) and v.get("name") and v["name"] in people_lookup:
+                    notion_people.append({"id": people_lookup[v["name"]]})
+            if notion_people:
+                properties[notion_name] = {"people": notion_people}
+
 
         # --- handle other property types ---
         if prop_type == "title":
