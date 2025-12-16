@@ -163,6 +163,7 @@ def update_notion_page(page_id, properties):
         print(r.text)
         print("Payload:", properties)
     r.raise_for_status()
+    
 def extract_value(values, slug):
     """
     Extracts the value of a given slug from Attio record values.
@@ -308,6 +309,7 @@ def sync_object(object_type):
 
         if existing_page:
             print(f"DEBUG Updating {object_type} {record_id}")
+            print("DEBUG existing Notion page properties:", existing_page["properties"])
             update_notion_page(existing_page["id"], properties)
         else:
             print(f"DEBUG Creating {object_type} {record_id}")
