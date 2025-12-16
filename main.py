@@ -121,6 +121,7 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
+    
 def get_attio_attribute_option_map(object_type):
     """
     Returns:
@@ -149,6 +150,7 @@ def get_attio_attribute_option_map(object_type):
             }
 
     return option_map
+    
 def extract_value(values, slug):
     entries = values.get(slug, [])
     if not entries:
@@ -307,19 +309,45 @@ def update_notion_page(page_id, properties):
         print(response.text)
     response.raise_for_status()
     return response.json()
-    
-def sync_object(object_type, updated_since=None):
-    if updated_since:
-        objects = get_attio_objects(object_type, updated_since=updated_since)
-    else:
-        objects = get_attio_objects(object_type)  # fetch all
+ def get_all_notion_pages(database_id):
+    """Fetch all pages from a Notion database and return as a list."""
+    all_pages = []
+    url = f"https://api.notion.com/v1/databases/{database_id}/query"
+    payload = {"page_size": 100}  # max 100 per request
+    while True:
+        response = requests.post(url, headers=HEADERS, json=payload)
+        response.raise_for_status()
+        data = response.json()
+        all_pages.extend(data.get("results", []))
+        cursor = data.get("next_cursor")
+        if not cursor:
+            break
+        payload["start_cursor"] = cursor
+    return all_pages
 
+
+def sync_object(object_type, updated_since=None):
+    # 1️⃣ Fetch Attio objects
+    objects = get_attio_objects(object_type, updated_since=updated_since)
+    if not objects:
+        print(f"No {object_type} to sync.")
+        return
+
+    # 2️⃣ Get Notion properties
+    notion_props = get_notion_properties(DATABASES[object_type])
+
+    # 3️⃣ Fetch all existing Notion pages once
+    existing_pages = get_all_notion_pages(DATABASES[object_type])
+    attio_id_to_page = {}
+    for page in existing_pages:
+        attio_id_prop = page["properties"].get("Attio ID", {}).get("rich_text", [])
+        if attio_id_prop:
+            attio_id = attio_id_prop[0]["text"]["content"]
+            attio_id_to_page[attio_id] = page["id"]
+
+    # 4️⃣ Loop through Attio objects
     for obj in objects:
-        if object_type == "companies" and "categories" in obj:
-            print("\n========== RAW ATTIO CATEGORIES ==========")
-            print(obj["categories"])
-            print("=========================================\n")
-        # Extract correct record_id
+        # Extract record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
@@ -330,19 +358,20 @@ def sync_object(object_type, updated_since=None):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
+        # Build Notion properties
         properties = build_notion_properties(obj, notion_props, object_type)
         if not properties:
             continue
 
-        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
-        if existing_page:
-            print(f"DEBUG properties for {object_type} {record_id}:")
-            print(properties, flush=True)  # force flush so it shows in logs immediately
-            update_notion_page(existing_page["id"], properties)
+        # Check if page exists using dict lookup
+        page_id = attio_id_to_page.get(record_id)
+        if page_id:
+            update_notion_page(page_id, properties)
             print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
+
 # =========================
 # Last sync storage
 # =========================
