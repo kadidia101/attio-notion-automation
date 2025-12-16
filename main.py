@@ -38,6 +38,7 @@ FIELD_MAPPING = {
         "web_url": "Website",
         "owner": "Deal Owner",   # Person
         "record_id": "Attio ID",
+        "segment": "Segment" #
     },
     "campaigns": {
         "role": "Campaign",
