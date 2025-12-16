@@ -236,7 +236,7 @@ def build_notion_properties(obj, notion_props, object_type):
             properties[notion_name] = {"title":[{"text":{"content":str(value)[:2000]}}]}
         elif prop_type=="rich_text":
             properties[notion_name] = {"rich_text":[{"text":{"content":str(value)[:2000]}}]}
-         elif prop_type == "select":
+        elif prop_type == "select":
             # handle Attio status objects
             if isinstance(value, dict) and "status" in value:
                 value = value["status"].get("title")
