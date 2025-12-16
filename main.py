@@ -235,6 +235,35 @@ def build_notion_properties(obj, notion_props, object_type):
             properties[notion_name] = {"date": {"start": str(value)}}
         elif prop_type == "url" and isinstance(value, str):
             properties[notion_name] = {"url": value}
+        # =========================
+        # GUARANTEE TITLE PROPERTY
+        # =========================
+        has_title = any(
+            prop_type == "title" and prop_name in properties
+            for prop_name, prop_type in notion_props.items()
+        )
+    
+        if not has_title:
+            # sensible fallback order
+            fallback_title = (
+                obj.get("content_plaintext")
+                or obj.get("name")
+                or obj.get("role")
+                or f"{object_type.capitalize()} {obj.get('id', {}).get('record_id', '')}"
+            )
+    
+            for prop_name, prop_type in notion_props.items():
+                if prop_type == "title":
+                    properties[prop_name] = {
+                        "title": [
+                            {
+                                "text": {
+                                    "content": str(fallback_title)[:2000]
+                                }
+                            }
+                        ]
+                    }
+                    break
 
     return properties
 
