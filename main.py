@@ -337,6 +337,7 @@ def sync_object(object_type, updated_since=None):
     print(f"Fetched {len(objects)} {object_type} from Attio in {t1-t0:.2f} sec")
 
     if not objects:
+        print(f"No {object_type} to sync.")
         return
 
     # 2️⃣ Get Notion properties
@@ -345,18 +346,23 @@ def sync_object(object_type, updated_since=None):
     t3 = time.time()
     print(f"Fetched Notion properties in {t3-t2:.2f} sec")
 
-    # 3️⃣ Fetch all existing Notion pages
-    t4 = time.time()
-    existing_pages = get_all_notion_pages(DATABASES[object_type])
-    t5 = time.time()
-    print(f"Fetched {len(existing_pages)} existing pages from Notion in {t5-t4:.2f} sec")
-
+    # 3️⃣ Decide whether to fetch existing Notion pages
+    first_run = updated_since is None
     attio_id_to_page = {}
-    for page in existing_pages:
-        attio_id_prop = page["properties"].get("Attio ID", {}).get("rich_text", [])
-        if attio_id_prop:
-            attio_id = attio_id_prop[0]["text"]["content"]
-            attio_id_to_page[attio_id] = page["id"]
+
+    if not first_run:
+        t4 = time.time()
+        existing_pages = get_all_notion_pages(DATABASES[object_type])
+        t5 = time.time()
+        print(f"Fetched {len(existing_pages)} existing pages from Notion in {t5-t4:.2f} sec")
+
+        for page in existing_pages:
+            attio_id_prop = page["properties"].get("Attio ID", {}).get("rich_text", [])
+            if attio_id_prop:
+                attio_id = attio_id_prop[0]["text"]["content"]
+                attio_id_to_page[attio_id] = page["id"]
+    else:
+        print("First run detected — skipping existing pages fetch to speed up sync.")
 
     # 4️⃣ Loop through Attio objects
     for i, obj in enumerate(objects, 1):
@@ -370,7 +376,9 @@ def sync_object(object_type, updated_since=None):
             continue
 
         # Build Notion properties
+        t_prop_start = time.time()
         properties = build_notion_properties(obj, notion_props, object_type)
+        t_prop_end = time.time()
         if not properties:
             continue
 
@@ -387,10 +395,11 @@ def sync_object(object_type, updated_since=None):
 
         t_obj_end = time.time()
         print(f"{i}/{len(objects)}: {action} {object_type} {record_id} "
-              f"(properties build: {t_api_start-t_obj_start:.2f}s, API call: {t_api_end-t_api_start:.2f}s, total: {t_obj_end-t_obj_start:.2f}s)")
+              f"(properties build: {t_prop_end-t_prop_start:.2f}s, API call: {t_api_end-t_api_start:.2f}s, total: {t_obj_end-t_obj_start:.2f}s)")
 
     total_time = time.time() - start_time
     print(f"--- Finished sync for {object_type} in {total_time:.2f} sec ---\n")
+
 
 # =========================
 # Last sync storage
