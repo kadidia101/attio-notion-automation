@@ -289,9 +289,9 @@ def update_notion_page(page_id, properties):
         print(response.text)
     response.raise_for_status()
     return response.json()
-
-def sync_object(object_type):
-    objects = get_attio_objects(object_type)
+    
+def sync_object(object_type, updated_since=None):
+    objects = get_attio_objects(object_type, updated_since=updated_since)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
