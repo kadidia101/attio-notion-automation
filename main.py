@@ -45,7 +45,7 @@ FIELD_MAPPING = {
         "web_url": "URLs",
         "record_id": "Attio ID",
         "created_by": "Created By"
-    }
+    },
     "calls": {
         "title": "Call Title",                   # top-level title
         "call_recording_id": "Call ID",
@@ -55,7 +55,7 @@ FIELD_MAPPING = {
         "created_by_actor": "Created By",
         "created_at": "Created At",
         "web_url": "URL"
-    }
+    },
     "campaigns": {
         "role": "Campaign",
         "status": "Status",
