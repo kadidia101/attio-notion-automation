@@ -163,6 +163,36 @@ def update_notion_page(page_id, properties):
         print(r.text)
         print("Payload:", properties)
     r.raise_for_status()
+def extract_value(values, slug):
+    """
+    Extracts the value of a given slug from Attio record values.
+    Handles select, status, timestamp, currency, and default types.
+    """
+    entries = values.get(slug, [])
+    if not entries:
+        return None
+
+    entry = entries[0]
+    attr_type = entry.get("attribute_type")
+
+    # ---- STATUS / SELECT ----
+    if attr_type in ("status", "select"):
+        return entry.get("status", {}).get("title") or entry.get("option", {}).get("title")
+
+    # ---- TIMESTAMP / DATE ----
+    if attr_type == "timestamp":
+        return entry.get("value")
+
+    # ---- CURRENCY / NUMBER ----
+    if attr_type == "currency":
+        if isinstance(entry.get("currency_value"), (int, float)):
+            return entry.get("currency_value")
+        if isinstance(entry.get("currency_value"), dict):
+            return entry["currency_value"].get("amount")
+        return None
+
+    # ---- DEFAULT ----
+    return entry.get("value")
 
 # =========================
 # Build properties
