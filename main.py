@@ -241,7 +241,7 @@ def build_notion_properties(obj, notion_props, object_type):
             if isinstance(value, dict) and "status" in value:
                 value = value["status"].get("title")
             # handle completed flag
-            elif slug == "is_completed":
+                elif slug == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[notion_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
