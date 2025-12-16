@@ -13,7 +13,9 @@ DATABASES = {
     "tasks": os.environ.get("NOTION_DB_TASKS"),
     "companies": os.environ.get("NOTION_DB_COMPANIES"),
     "deals": os.environ.get("NOTION_DB_DEALS"),
-    "campaigns": os.environ.get("NOTION_DB_CAMPAIGNS")
+    "campaigns": os.environ.get("NOTION_DB_CAMPAIGNS"),
+    "emails": os.environ.get("NOTION_DB_EMAILS"),
+    "calls": os.environ.get("NOTION_DB_CALLS")
 }
 
 # =========================
@@ -39,7 +41,20 @@ FIELD_MAPPING = {
         "record_id": "Attio ID"        # text
     },
     "emails": {
-        "
+        "email_name": "Email Name",
+        "web_url": "URLs",
+        "record_id": "Attio ID",
+        "created_by": "Created By"
+    }
+    "calls": {
+        "title": "Call Title",                   # top-level title
+        "call_recording_id": "Call ID",
+        "meeting_id": "Meeting ID",
+        "workspace_id": "Workspace ID",
+        "status": "Status",
+        "created_by_actor": "Created By",
+        "created_at": "Created At",
+        "web_url": "URL"
     }
     "campaigns": {
         "role": "Campaign",
