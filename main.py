@@ -309,7 +309,8 @@ def update_notion_page(page_id, properties):
         print(response.text)
     response.raise_for_status()
     return response.json()
- def get_all_notion_pages(database_id):
+    
+def get_all_notion_pages(database_id):
     """Fetch all pages from a Notion database and return as a list."""
     all_pages = []
     url = f"https://api.notion.com/v1/databases/{database_id}/query"
@@ -324,7 +325,6 @@ def update_notion_page(page_id, properties):
             break
         payload["start_cursor"] = cursor
     return all_pages
-
 
 def sync_object(object_type, updated_since=None):
     # 1️⃣ Fetch Attio objects
