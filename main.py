@@ -90,7 +90,6 @@ def get_attio_objects(object_type, since_iso, limit=50):
         "limit": limit,
         "offset": 0,
         "sort": [{"attribute": "created_at", "direction": "desc"}],
-        },
     }
 
     records = []
