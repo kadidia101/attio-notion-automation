@@ -412,12 +412,12 @@ def sync_object(object_type, updated_since=None):
 # =========================
 # Continuous sync loop
 # =========================
+LAST_SYNC_FILE = "last_sync.json"
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
 
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
-        LAST_SYNC_FILE = "last_sync.json"
         # --- Load last sync safely ---
         last_sync = {}  # default empty dict
         if os.path.exists(LAST_SYNC_FILE):
