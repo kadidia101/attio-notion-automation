@@ -179,30 +179,31 @@ def extract_value(values, slug):
 
     # ---- DEFAULT ----
     return entry.get("value")
-def build_person_relation(attio_person):
-    """
-    Convert Attio user object to Notion people relation
-    """
-    if not attio_person:
-        return []
-    
-    # Attio sometimes returns just a dict with 'id' or 'name'
-    if isinstance(attio_person, dict):
-        name = attio_person.get("name")
-        if not name:
-            # fallback if only id exists
-            name = attio_person.get("id")
-        if name:
-            return [{"name": name}]
-    # Single string name
-    if isinstance(attio_person, str):
-        return [{"name": attio_person}]
-    return []
 
-def build_notion_properties(obj, notion_props, object_type):
+def get_notion_people(people_db_id):
+    """Return a dict mapping email -> Notion page ID"""
+    email_to_id = {}
+    url = f"https://api.notion.com/v1/databases/{people_db_id}/query"
+    payload = {"page_size": 100}
+    
+    while True:
+        response = requests.post(url, headers=HEADERS, json=payload)
+        response.raise_for_status()
+        data = response.json()
+        for page in data.get("results", []):
+            props = page["properties"]
+            email_prop = props.get("Email", {}).get("email")
+            if email_prop:
+                email_to_id[email_prop] = page["id"]
+        cursor = data.get("next_cursor")
+        if not cursor:
+            break
+        payload["start_cursor"] = cursor
+    return email_to_id
+
+def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
     properties = {}
     values = obj.get("values", {})
-    
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
@@ -217,37 +218,41 @@ def build_notion_properties(obj, notion_props, object_type):
 
         prop_type = notion_props[notion_name]
 
-       # Handle person linking
-        if slug in ["assignees", "deal_owner", "created_by_actor"]:
+        # --- handle people ---
+        if slug in ["assignees", "deal_owner"] and people_lookup:
             if isinstance(value, list):
-                # Convert each person dict to Notion relation
-                people_list = []
+                notion_people = []
                 for v in value:
-                    people_list.extend(build_person_relation(v))
-                if people_list:
-                    properties[notion_name] = {"people": people_list}
+                    email = None
+                    if isinstance(v, dict):
+                        email = v.get("email")
+                    elif isinstance(v, str):
+                        email = v
+                    if email and email in people_lookup:
+                        notion_people.append({"id": people_lookup[email]})
+                if notion_people:
+                    properties[notion_name] = {"people": notion_people}
             else:
-                people_list = build_person_relation(value)
-                if people_list:
-                    properties[notion_name] = {"people": people_list}
-            continue  # skip further processing for this field
+                email = None
+                if isinstance(value, dict):
+                    email = value.get("email")
+                elif isinstance(value, str):
+                    email = value
+                if email and email in people_lookup:
+                    properties[notion_name] = {"people": [{"id": people_lookup[email]}]}
+            continue
 
-        # title
+        # --- handle other property types ---
         if prop_type == "title":
             properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
-        # rich_text
         elif prop_type == "rich_text":
             properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
-        # select
         elif prop_type == "select":
-            # handle Attio status objects
             if isinstance(value, dict) and "status" in value:
                 value = value["status"].get("title")
-            # handle completed flag
             elif slug == "is_completed":
                 value = "Completed" if value else "Not Completed"
             properties[notion_name] = {"select": {"name": str(value)}}
-        # multi_select
         elif prop_type == "multi_select":
             options = []
             values_list = value if isinstance(value, list) else [value]
@@ -263,16 +268,13 @@ def build_notion_properties(obj, notion_props, object_type):
                     options.append({"name": title})
             if options:
                 properties[notion_name] = {"multi_select": options}
-        # number
         elif prop_type == "number":
             try:
                 properties[notion_name] = {"number": float(value)}
             except:
                 continue
-        # date
         elif prop_type == "date":
             properties[notion_name] = {"date": {"start": str(value)}}
-        # url
         elif prop_type == "url":
             if isinstance(value, str) and value.startswith("http"):
                 properties[notion_name] = {"url": value}
@@ -315,15 +317,11 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def sync_object(object_type):
+def sync_object(object_type, people_lookup=None):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        if object_type == "companies" and "categories" in obj:
-            print("\n========== RAW ATTIO CATEGORIES ==========")
-            print(obj["categories"])
-            print("=========================================\n")
         # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
@@ -335,20 +333,20 @@ def sync_object(object_type):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        properties = build_notion_properties(obj, notion_props, object_type)
+        # Build properties, passing people lookup
+        properties = build_notion_properties(obj, notion_props, object_type, people_lookup=people_lookup)
         if not properties:
             continue
 
+        # Check if page already exists
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
-            print(f"DEBUG properties for {object_type} {record_id}:")
-            print(properties, flush=True)  # force flush so it shows in logs immediately
             update_notion_page(existing_page["id"], properties)
             print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
-
+            
 # =========================
 # Continuous sync loop
 # =========================
