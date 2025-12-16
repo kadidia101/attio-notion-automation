@@ -38,6 +38,9 @@ FIELD_MAPPING = {
         "web_url": "Website",            # url
         "record_id": "Attio ID"        # text
     },
+    "emails": {
+        "
+    }
     "campaigns": {
         "role": "Campaign",
         "status": "Status",
@@ -342,7 +345,7 @@ def save_last_sync(last_sync):
 # =========================
 
 def main_continuous():
-    sleep_minutes = 1
+    sleep_minutes = 5
     last_sync = load_last_sync()
     while True:
         now_iso = datetime.datetime.utcnow().isoformat()
