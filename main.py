@@ -200,14 +200,29 @@ def get_notion_people(people_db_id):
             break
         payload["start_cursor"] = cursor
     return email_to_id
-
+    
+def get_notion_users():
+    """Return a dict mapping email -> Notion user ID."""
+    email_to_id = {}
+    url = "https://api.notion.com/v1/users"
+    while url:
+        response = requests.get(url, headers=HEADERS)
+        response.raise_for_status()
+        data = response.json()
+        for user in data.get("results", []):
+            if "person" in user and user["person"].get("email"):
+                email_to_id[user["person"]["email"]] = user["id"]
+        url = data.get("next_cursor")
+        if url:
+            url = f"https://api.notion.com/v1/users?start_cursor={url}"
+    return email_to_id
+    
 def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
     properties = {}
     values = obj.get("values", {})
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
-        # top-level field
         if slug in obj:
             value = obj[slug]
         else:
@@ -218,24 +233,19 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
 
         prop_type = notion_props[notion_name]
 
-        # --- handle people ---
+        # --- handle people linking via Notion user IDs ---
         if slug in ["assignees", "deal_owner", "created_by_actor"] and people_lookup:
             notion_people = []
             values_list = value if isinstance(value, list) else [value]
             for v in values_list:
-                # Try email first
                 email = v.get("email") if isinstance(v, dict) else None
                 if email and email in people_lookup:
                     notion_people.append({"id": people_lookup[email]})
-                # Fallback: match by name (name must be key in people_lookup)
-                elif isinstance(v, dict) and v.get("name") and v["name"] in people_lookup:
-                    notion_people.append({"id": people_lookup[v["name"]]})
             if notion_people:
                 properties[notion_name] = {"people": notion_people}
 
-
         # --- handle other property types ---
-        if prop_type == "title":
+        elif prop_type == "title":
             properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "rich_text":
             properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
@@ -273,7 +283,6 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
 
     return properties
 
-
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
     payload = {"parent": {"database_id": database_id}, "properties": properties}
@@ -310,11 +319,13 @@ def update_notion_page(page_id, properties):
     return response.json()
 
 def sync_object(object_type, people_lookup=None):
+    if people_lookup is None:
+        people_lookup = get_notion_users()  # fetch Notion users once
+
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
@@ -325,12 +336,15 @@ def sync_object(object_type, people_lookup=None):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # Build properties, passing people lookup
+        # Build properties including Attio ID and people
         properties = build_notion_properties(obj, notion_props, object_type, people_lookup=people_lookup)
+        # Always ensure Attio ID is saved
+        if "Attio ID" in notion_props:
+            properties["Attio ID"] = {"rich_text": [{"text": {"content": record_id}}]}
+
         if not properties:
             continue
 
-        # Check if page already exists
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
             update_notion_page(existing_page["id"], properties)
@@ -338,7 +352,7 @@ def sync_object(object_type, people_lookup=None):
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
-            
+
 # =========================
 # Continuous sync loop
 # =========================
