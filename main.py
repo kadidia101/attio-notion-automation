@@ -369,9 +369,12 @@ def main_continuous():
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
                 updated_since = last_sync.get(obj_type)
+                if not updated_since:
+                    # Default to 30 days ago if never synced
+                    updated_since = (datetime.datetime.utcnow() - datetime.timedelta(days=30)).isoformat()
+                
                 sync_object(obj_type, updated_since=updated_since)
-                last_sync[obj_type] = now_iso
-            save_last_sync(last_sync)
+                last_sync[obj_type] = datetime.datetime.utcnow().isoformat()
         except Exception as e:
             print(f"Error during sync: {e}")
         print(f"Sleeping for {sleep_minutes} minutes...\n")
