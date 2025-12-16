@@ -309,8 +309,10 @@ def update_notion_page(page_id, properties):
     return response.json()
     
 def sync_object(object_type, updated_since=None):
-    objects = get_attio_objects(object_type, updated_since=updated_since)
-    notion_props = get_notion_properties(DATABASES[object_type])
+    if updated_since:
+        objects = get_attio_objects(object_type, updated_since=updated_since)
+    else:
+        objects = get_attio_objects(object_type)  # fetch all
 
     for obj in objects:
         if object_type == "companies" and "categories" in obj:
@@ -368,13 +370,18 @@ def main_continuous():
         try:
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
-                updated_since = last_sync.get(obj_type)
-                if not updated_since:
-                    # Default to 30 days ago if never synced
-                    updated_since = (datetime.datetime.utcnow() - datetime.timedelta(days=30)).isoformat()
                 
-                sync_object(obj_type, updated_since=updated_since)
-                last_sync[obj_type] = datetime.datetime.utcnow().isoformat()
+                updated_since = last_sync.get(obj_type)
+                
+                if updated_since:
+                    # Incremental sync
+                    sync_object(obj_type, updated_since=updated_since)
+                else:
+                    # First run: fetch all records
+                    sync_object(obj_type)  # don’t pass updated_since
+                
+                # Update last sync timestamp
+                last_sync[obj_type] = datetime.datetime.utcnow().isoformat(
         except Exception as e:
             print(f"Error during sync: {e}")
         print(f"Sleeping for {sleep_minutes} minutes...\n")
