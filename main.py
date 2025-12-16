@@ -421,45 +421,23 @@ def sync_object(object_type, updated_since=None):
 # =========================
 # Continuous sync loop
 # =========================
-LAST_SYNC_FILE = "last_sync.json"
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
 
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
-        # --- Load last sync safely ---
-        last_sync = {}  # default empty dict
-        if os.path.exists(LAST_SYNC_FILE):
-            try:
-                with open(LAST_SYNC_FILE, "r") as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        last_sync = data
-                    else:
-                        print("last_sync.json invalid, using empty dict")
-            except Exception as e:
-                print(f"Failed to load last_sync.json ({e}), using empty dict")
-
-        # --- Sync each object type ---
-        for obj_type in DATABASES.keys():
-            updated_since = last_sync.get(obj_type)
-            if updated_since:
-                print(f"Syncing {obj_type} incrementally since {updated_since}")
-                sync_object(obj_type, updated_since=updated_since)
-            else:
-                print(f"Syncing {obj_type} FULL (first run)")
-                sync_object(obj_type)  # fetch all
-
-            # Update last sync timestamp
-            last_sync[obj_type] = datetime.datetime.utcnow().isoformat()
-
-        # --- Save last_sync file after all object types ---
-        with open(LAST_SYNC_FILE, "w") as f:
-            json.dump(last_sync, f)
+        try:
+            for obj_type in DATABASES.keys():
+                print(f"Syncing {obj_type} (full update)...")
+                # Always fetch all records and update/create pages
+                sync_object(obj_type)
+        except Exception as e:
+            print(f"Error during sync: {e}")
 
         print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
+
 
 if __name__ == "__main__":
     main_continuous()
