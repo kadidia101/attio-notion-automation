@@ -237,9 +237,29 @@ def build_notion_properties(obj, notion_props, object_type):
             properties[notion_name] = {"rich_text":[{"text":{"content":str(value)[:2000]}}]}
         elif prop_type=="select":
             properties[notion_name] = {"select":{"name":str(value)}}
-        elif prop_type=="multi_select":
-            values_list = value if isinstance(value,list) else [value]
-            properties[notion_name] = {"multi_select":[{"name":str(v)} for v in values_list if v]}
+        elif prop_type == "multi_select":
+            options = []
+        
+            # Ensure value is a list
+            values_list = value if isinstance(value, list) else [value]
+        
+            for v in values_list:
+                # For Attio-style select objects
+                if isinstance(v, dict) and "option" in v and isinstance(v["option"], dict):
+                    title = v["option"].get("title", "Unknown")
+                # Fallback for other dicts (like tasks)
+                elif isinstance(v, dict):
+                    title = v.get("title") or v.get("target_record_id") or "Unknown"
+                else:
+                    title = str(v)
+        
+                title = str(title).strip()
+                if title:
+                    options.append({"name": title})
+        
+            # Only assign if there’s something to send
+            if options:
+                properties[notion_name] = {"multi_select": options}
         elif prop_type=="number":
             try: properties[notion_name] = {"number":float(value)}
             except: pass
