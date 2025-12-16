@@ -273,7 +273,14 @@ def create_notion_item(database_id, properties):
         headers=HEADERS,
         json={"parent": {"database_id": database_id}, "properties": properties},
     )
+
+    if r.status_code >= 400:
+        print("\n❌ NOTION CREATE ERROR")
+        print(r.text)
+        print("Payload:", properties, "\n")
+
     r.raise_for_status()
+
 
 def update_notion_page(page_id, properties):
     r = requests.patch(
