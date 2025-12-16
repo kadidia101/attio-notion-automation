@@ -179,6 +179,25 @@ def extract_value(values, slug):
 
     # ---- DEFAULT ----
     return entry.get("value")
+def build_person_relation(attio_person):
+    """
+    Convert Attio user object to Notion people relation
+    """
+    if not attio_person:
+        return []
+    
+    # Attio sometimes returns just a dict with 'id' or 'name'
+    if isinstance(attio_person, dict):
+        name = attio_person.get("name")
+        if not name:
+            # fallback if only id exists
+            name = attio_person.get("id")
+        if name:
+            return [{"name": name}]
+    # Single string name
+    if isinstance(attio_person, str):
+        return [{"name": attio_person}]
+    return []
 
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
@@ -198,26 +217,20 @@ def build_notion_properties(obj, notion_props, object_type):
 
         prop_type = notion_props[notion_name]
 
-        # ---------------------------
-        # HANDLE PERSON / ASSIGNEES
-        # ---------------------------
-        if slug in ["assignees", "deal_owner"]:
+       # Handle person linking
+        if slug in ["assignees", "deal_owner", "created_by_actor"]:
             if isinstance(value, list):
-                value = [build_person_relation(v) for v in value]
-                # flatten list of lists
-                value = [item for sublist in value for item in sublist]
+                # Convert each person dict to Notion relation
+                people_list = []
+                for v in value:
+                    people_list.extend(build_person_relation(v))
+                if people_list:
+                    properties[notion_name] = {"people": people_list}
             else:
-                value = build_person_relation(value)
-            if value:
-                properties[notion_name] = {"people": value}
-            continue
-
-        # ---------------------------
-        # HANDLE ATTIO ID
-        # ---------------------------
-        if slug == "record_id":
-            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-            continue
+                people_list = build_person_relation(value)
+                if people_list:
+                    properties[notion_name] = {"people": people_list}
+            continue  # skip further processing for this field
 
         # title
         if prop_type == "title":
