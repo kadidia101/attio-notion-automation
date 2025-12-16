@@ -29,7 +29,7 @@ FIELD_MAPPING = {
         "is_completed": "Completed?",       # Notion select
         "deadline_at": "Due Date",
         "linked_records": "Linked Records",
-        "assignees": "Assignees",
+        "assignees": "Assigned To",
         "created_by_actor": "Created By",
         "created_at": "Created At",
         "record_id": "Attio ID"        # text
