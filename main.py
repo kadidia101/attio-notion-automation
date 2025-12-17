@@ -2,7 +2,6 @@ import os
 import requests
 import time
 import datetime
-import hashlib
 import json
 import datetime
 
@@ -81,12 +80,12 @@ FIELD_MAPPING = {
     }
 }
 # Define fields to track per object type
-FIELDS_TO_TRACK = {
-    "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id", "created_by_actor", "created_at", "record_id"],
-    "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
-    "emails": ["email_name", "web_url", "record_id", "created_by"],
-    "calls": ["title", "call_recording_id", "meeting_id", "workspace_id", "status", "created_by_actor", "created_at", "web_url"],
-} 
+#FIELDS_TO_TRACK = {
+#    "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id", "created_by_actor", "created_at", "record_id"],
+#    "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
+#    "emails": ["email_name", "web_url", "record_id", "created_by"],
+#    "calls": ["title", "call_recording_id", "meeting_id", "workspace_id", "status", "created_by_actor", "created_at", "web_url"],
+#} 
 # =========================
 # Headers
 # =========================
@@ -436,13 +435,11 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def compute_object_hash(obj, fields_to_track):
-    relevant_data = {k: obj.get(k) for k in fields_to_track}
-    serialized = json.dumps(relevant_data, sort_keys=True)
-    return hashlib.md5(serialized.encode()).hexdigest()
-
-def sync_object(object_type):
+def sync_object(object_type, record_ids=None):
     objects = get_attio_objects(object_type)
+
+    if record_ids is not None:
+        objects = [obj for obj in objects if get_obj_id(obj, object_type) in record_ids]
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
@@ -457,29 +454,8 @@ def sync_object(object_type):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # --- Compute hash using global FIELDS_TO_TRACK ---
-        fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
-        current_hash = compute_object_hash(obj, fields_to_track)
-
-        # --- Check existing page ---
-        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
-
-        # Get last stored hash safely
-        last_hash = None
-        if existing_page:
-            last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
-            last_hash_text = last_hash_prop.get("rich_text", [])
-            if last_hash_text:
-                last_hash = last_hash_text[0]["text"]["content"]
-
-        # Skip update if nothing changed
-        if last_hash == current_hash:
-            print(f"SKIP {object_type} {record_id}: no changes since last sync")
-            continue
-
-        # Build properties normally
+        # Build properties 
         properties = build_notion_properties(obj, notion_props, object_type)
-        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
 
         # Update or create
         if existing_page:
@@ -488,20 +464,6 @@ def sync_object(object_type):
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
-
-    last_sync_time = datetime.utcnow().isoformat() + "Z"
-
-    update_notion_page(
-        page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
-        properties={
-            "Last Synced": {"date": {"start": last_sync_time}},
-            "Notes": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
-        }
-    )
-    if object_type not in ["emails", "calls"]:  # whatever types you want to skip
-        last_sync_time = datetime.utcnow().isoformat()
-        update_notion_sync_page(SYNC_STATUS_PAGE_ID, object_type, last_sync_time)
-        print(f"[DEBUG] Updated last sync timestamp on page {SYNC_STATUS_PAGE_ID}: {last_sync_time} for {object_type}")
 
 
 # =========================
