@@ -139,6 +139,28 @@ def extract_value(values, slug):
             return entry["currency_value"].get("amount")
         return None
     return entry.get("value")
+
+def get_all_attio_people():
+    """Fetch all Attio people and return a mapping of Attio ID -> info"""
+    url = "https://api.attio.com/v2/objects/people/records/query"
+    people = {}
+    payload = {"limit": 100, "offset": 0}
+
+    while True:
+        response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+        response.raise_for_status()
+        data = response.json().get("data", [])
+        for person in data:
+            record_id = person.get("id", {}).get("record_id")
+            if not record_id:
+                continue
+            people[record_id] = person
+        if len(data) < payload["limit"]:
+            break
+        payload["offset"] += payload["limit"]
+
+    return people
+
     
 # ======= Global caches =======
 ATTIO_PEOPLE_CACHE = {}    # Attio person ID -> {"emails": [...], "name": ...}
@@ -346,11 +368,11 @@ def main_continuous():
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
-            # fetch Attio people for emails
-            attio_people = get_attio_person_by_id()
+            # fetch all Attio people
+            attio_people = get_all_attio_people()
             
             # fetch Notion workspace members
-            workspace_members = get_notion_workspace_members()  # new function
+            workspace_members = get_notion_workspace_members()
             
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
@@ -362,7 +384,6 @@ def main_continuous():
         
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
-
 
 if __name__ == "__main__":
     main_continuous()
