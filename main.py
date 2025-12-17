@@ -201,12 +201,42 @@ def get_notion_people(people_db_id):
         payload["start_cursor"] = cursor
     return email_to_id
 
-def get_attio_user(user_id):
-    """Return user object from Attio by user_id"""
-    url = f"https://api.attio.com/v2/users/{user_id}"
-    response = requests.get(url, headers=HEADERS_ATTIO)
-    response.raise_for_status()
-    return response.json().get("data")
+def get_attio_people():
+    """
+    Returns a mapping of Attio person ID -> list of emails
+    """
+    url = "https://api.attio.com/v2/objects/people/records/query"
+    people = {}
+    payload = {"limit": 100, "offset": 0}
+
+    while True:
+        response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+        response.raise_for_status()
+        data = response.json().get("data", [])
+        
+        for person in data:
+            # Attio person record ID
+            record_id = person.get("id", {}).get("record_id")
+            if not record_id:
+                continue
+
+            # Collect all emails
+            values = person.get("values", {})
+            emails = []
+            for email_entry in values.get("email_addresses", []):
+                email = email_entry.get("email_address")
+                if email:
+                    emails.append(email)
+            
+            if emails:
+                people[record_id] = emails
+
+        if len(data) < payload["limit"]:
+            break
+        payload["offset"] += payload["limit"]
+
+    return people
+
 
 def get_notion_users():
     """Return a dict mapping email -> Notion user ID."""
