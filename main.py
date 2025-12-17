@@ -373,7 +373,7 @@ def main_continuous():
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
             people_lookup = get_notion_users()
-            attio_people = get_attio_people()
+            attio_people = get_attio_people_lookup()
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type, people_lookup, attio_people)
