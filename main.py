@@ -299,18 +299,15 @@ def find_notion_page_by_attio_id(database_id, attio_id):
     response.raise_for_status()
     results = response.json().get("results", [])
     return results[0] if results else None
-def get_attio_workspace_member_email(workspace_member_id):
-    if not workspace_member_id:
-        return None
 
+def get_attio_workspace_member_email(workspace_member_id):
     url = f"https://api.attio.com/v2/workspace_members/{workspace_member_id}"
     response = requests.get(url, headers=HEADERS_ATTIO)
-
     if response.status_code != 200:
-        print(f"Failed to fetch workspace member {workspace_member_id}: {response.text}")
+        print(f"[ERROR] Could not fetch workspace member {workspace_member_id}: {response.text}")
         return None
-
-    return response.json().get("data", {}).get("email")
+    data = response.json().get("data", {})
+    return data.get("email_address")
 
 
 def get_notion_user_id_by_email(email):
