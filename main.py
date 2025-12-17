@@ -186,15 +186,24 @@ def build_notion_properties(obj, notion_props, object_type):
 
     for slug, notion_name in mapping.items():
         print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
-        # top-level field
-        if slug in obj:
+    
+        # first, check if it's in obj["values"] (nested fields like deals)
+        if "values" in obj and slug in obj["values"]:
+            value = obj["values"][slug]
+            print(f"[DEBUG] Pulled from obj['values']: {value}")
+        # then check top-level obj
+        elif slug in obj:
             value = obj[slug]
+            print(f"[DEBUG] Pulled from top-level obj: {value}")
         else:
-            value = extract_value(values, slug)
-            print(f"[DEBUG] Raw extracted value for '{slug}': {value}")
-
+            value = None
+            print(f"[DEBUG] Could not find value for slug '{slug}'")
+    
         if value is None or notion_name not in notion_props:
             continue
+    
+        # pass value to extract_workspace_member_ids if prop_type is "people"
+    
 
         prop_type = notion_props[notion_name]
 
