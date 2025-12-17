@@ -492,7 +492,7 @@ def sync_object(object_type):
     last_sync_time = datetime.utcnow().isoformat() + "Z"
 
     update_notion_page(
-        page_id = 2c494200236a802e9c0ed08ca06a8994,  # <- paste the page ID you copied here
+        page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
         properties={
             "Last Synced": {"date": {"start": last_sync_time}},
             "Notes": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
