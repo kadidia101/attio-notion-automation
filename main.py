@@ -294,28 +294,40 @@ def update_notion_page(page_id, properties):
 # Sync object
 # =========================
 def sync_object(object_type):
+    print(f"[DEBUG] Fetching Attio objects for: {object_type}")
     objects = get_attio_objects(object_type)
-    notion_props = get_notion_properties(DATABASES[object_type])
+    print(f"[DEBUG] Found {len(objects)} objects for {object_type}")
 
-    for obj in objects:
+    notion_props = get_notion_properties(DATABASES[object_type])
+    print(f"[DEBUG] Notion properties for {object_type}: {list(notion_props.keys())}")
+
+    for idx, obj in enumerate(objects, 1):
+        print(f"\n[DEBUG] Processing {object_type} {idx}/{len(objects)}: {obj.get('id') or 'No ID'}")
+
         id_obj = obj.get("id", {})
         record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
         if not record_id:
+            print(f"[DEBUG] Skipping {object_type} because no record_id found: {obj}")
             continue
+        print(f"[DEBUG] Attio record ID: {record_id}")
 
         properties = build_notion_properties(obj, notion_props, object_type)
+        print(f"[DEBUG] Built Notion properties: {properties.keys()}")
 
         # Always ensure Attio ID is stored
         if "Attio ID" in notion_props:
             properties["Attio ID"] = {"rich_text": [{"text": {"content": record_id}}]}
+            print(f"[DEBUG] Ensured Attio ID property added")
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
+            print(f"[DEBUG] Existing Notion page found for {record_id}, updating...")
             update_notion_page(existing_page["id"], properties)
-            print(f"Updated {object_type}: {record_id}")
+            print(f"[INFO] Updated {object_type}: {record_id}")
         else:
+            print(f"[DEBUG] No existing Notion page found for {record_id}, creating new...")
             create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {record_id}")
+            print(f"[INFO] Created {object_type}: {record_id}")
 
 # =========================
 # Continuous sync loop
