@@ -232,16 +232,7 @@ def build_notion_properties(obj, notion_props, object_type):
     
         if value is None or notion_name not in notion_props:
             continue
-    
-        # Now map to Notion property based on type
-        prop_type = notion_props[notion_name]["type"]
-        if prop_type == "title":
-            properties[notion_name] = {"title": [{"text": {"content": str(value)}}]}
-        elif prop_type == "rich_text":
-            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
-        elif prop_type == "date":
-
-
+            
         prop_type = notion_props[notion_name]
 
         # title
