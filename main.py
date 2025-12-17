@@ -325,28 +325,37 @@ def get_notion_user_id_by_email(email):
 
     return None
 
-
 def extract_workspace_member_ids(obj, slug):
     ids = []
 
-    # TASKS: assignees
     if slug == "assignees":
+        # Check common locations
         for key in ["assignees", "assigned_users"]:
             members = obj.get(key, [])
             if isinstance(members, list):
                 for actor in members:
                     if actor.get("type") == "workspace-member":
                         ids.append(actor.get("id"))
+
+        # Check nested actor-reference in values
+        values = obj.get("values", {})
+        entries = values.get("assignees", [])
+        for entry in entries:
+            if entry.get("attribute_type") == "actor-reference":
+                if entry.get("referenced_actor_type") == "workspace-member":
+                    ids.append(entry.get("referenced_actor_id"))
+        print(f"[DEBUG] Raw assignees data: {obj.get('assignees') or obj.get('assigned_users') or obj.get('values', {}).get('assignees')}")
+        print(f"[DEBUG] Extracted workspace_member_ids for assignees: {ids}")
         return ids
 
-    # TASKS: created_by_actor
+    # created_by_actor (already working)
     if slug == "created_by_actor":
         actor = obj.get("created_by_actor")
         if actor and actor.get("type") == "workspace-member":
             ids.append(actor.get("id"))
         return ids
 
-    # DEFAULT: attribute-reference in values (e.g., deals)
+    # default for other actor-reference fields
     values = obj.get("values", {})
     entries = values.get(slug, [])
     for entry in entries:
