@@ -211,38 +211,26 @@ def build_notion_properties(obj, notion_props, object_type):
             values_list = value if isinstance(value, list) else [value]
         
             for v in values_list:
-                email = None
-                name = None
-        
-                # If it's a workspace-member reference
+                notion_id = None
                 if isinstance(v, dict) and v.get("referenced_actor_type") == "workspace-member":
-                    email = v.get("email")  # may be None
-                    name = v.get("name")    # fallback for debugging
-                    print(f"[DEBUG] Workspace-member reference: id={v.get('referenced_actor_id')}, email={email}, name={name}")
-        
-                # If it's a person object from Attio
+                    workspace_id = v.get("referenced_actor_id")
+                    # Try to map via manual dictionary or skip if unknown
+                    notion_id = WORKSPACE_MEMBER_TO_NOTION_ID.get(workspace_id)
+                    print(f"[DEBUG] Workspace-member reference: id={workspace_id}, Notion ID={notion_id}")
                 elif isinstance(v, dict) and v.get("id"):
                     attio_person = get_attio_person_record(v["id"])
-                    if attio_person:
-                        emails = attio_person.get("emails", [])
-                        email = emails[0] if emails else None
-                        name = attio_person.get("name")
-                    print(f"[DEBUG] Attio person record: id={v.get('id')}, email={email}, name={name}")
+                    if attio_person and attio_person.get("emails"):
+                        email = attio_person["emails"][0]
+                        notion_id = get_notion_user_id_by_email(email)
+                        print(f"[DEBUG] Attio person record: id={v['id']}, email={email}, Notion ID={notion_id}")
         
-                # Lookup Notion user by email
-                notion_id = None
-                if email:
-                    notion_id = get_notion_user_id_by_email(email)
-                
                 if notion_id:
                     notion_people.append({"id": notion_id})
-                    print(f"[DEBUG] Linked {slug}: email={email}, Notion ID={notion_id}")
                 else:
-                    print(f"[DEBUG] Could not find Notion user for {slug}: email={email}, name={name}")
+                    print(f"[DEBUG] Could not find Notion user for {slug}: {v}")
         
             if notion_people:
                 properties[notion_name] = {"people": notion_people}
-
 
         # ---- Other field types ----
         elif prop_type == "title":
