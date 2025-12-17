@@ -359,6 +359,32 @@ def sync_object(object_type):
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
+
+def get_notion_workspace_members():
+    """
+    Fetch all Notion workspace members and return a mapping:
+    email -> Notion user ID
+    """
+    email_to_id = {}
+    url = "https://api.notion.com/v1/users"
+
+    while url:
+        response = requests.get(url, headers=HEADERS)
+        response.raise_for_status()
+        data = response.json()
+
+        for user in data.get("results", []):
+            if "person" in user and user["person"].get("email"):
+                email_to_id[user["person"]["email"]] = user["id"]
+
+        next_cursor = data.get("next_cursor")
+        if next_cursor:
+            url = f"https://api.notion.com/v1/users?start_cursor={next_cursor}"
+        else:
+            url = None
+
+    return email_to_id
+
             
 # =========================
 # Continuous sync loop
