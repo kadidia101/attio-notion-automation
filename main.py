@@ -279,7 +279,7 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
                 email = None
                 # If Attio only gives referenced_actor_id
                 if isinstance(v, dict) and "id" in v:
-                    attio_user = get_attio_user(v["id"])
+                    attio_user = get_attio_people(v["id"])
                     email = attio_user.get("email") if attio_user else None
                     name = attio_user.get("name") if attio_user else None
                     print(f"[DEBUG] Fetched Attio user: {attio_user}")
