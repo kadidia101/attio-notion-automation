@@ -324,26 +324,14 @@ def get_notion_user_id_by_email(email):
             return user["id"]
 
     return None
-
 def extract_workspace_member_ids(obj, slug):
     ids = []
 
     if slug == "assignees":
-        # Top-level arrays
-        for key in ["assignees", "assigned_users"]:
-            members = obj.get(key, [])
-            if isinstance(members, list):
-                for actor in members:
-                    if actor.get("type") == "workspace-member":
-                        ids.append(actor.get("id"))
-
-        # Nested actor-reference in values
-        values = obj.get("values", {})
-        entries = values.get("assignees", [])
-        for entry in entries:
-            # accept either full actor-reference or minimal dict with referenced_actor_type
-            if entry.get("referenced_actor_type") == "workspace-member":
-                ids.append(entry.get("referenced_actor_id"))
+        members = obj.get("assignees", [])
+        for actor in members:
+            if actor.get("referenced_actor_type") == "workspace-member":
+                ids.append(actor.get("referenced_actor_id"))
 
         print(f"[DEBUG] Extracted workspace_member_ids for assignees: {ids}")
         return ids
@@ -363,6 +351,7 @@ def extract_workspace_member_ids(obj, slug):
             ids.append(entry.get("referenced_actor_id"))
 
     return ids
+
 
 def resolve_attio_people(obj, slug):
     """
