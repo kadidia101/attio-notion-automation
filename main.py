@@ -253,25 +253,34 @@ def build_notion_properties(obj, notion_props, object_type):
         # people
         elif prop_type == "people":
             print(f"[DEBUG] Resolving PEOPLE for slug='{slug}'")
-
+        
+            # Show raw data from Attio for debugging
+            raw_data = obj.get(slug, obj.get("values", {}).get(slug, []))
+            print(f"[DEBUG] Raw {slug} data: {raw_data}")
+        
+            # Extract workspace member IDs from top-level or values
             member_ids = extract_workspace_member_ids(obj, slug)
             print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
-
+        
             people = []
             for member_id in member_ids:
                 email = get_attio_workspace_member_email(member_id)
                 print(f"[DEBUG] Attio member {member_id} → email={email}")
-
+        
                 notion_user_id = get_notion_user_id_by_email(email)
                 print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
-
+        
                 if notion_user_id:
                     people.append({"id": notion_user_id})
-
-            print(f"[DEBUG] Final Notion people payload: {people}")
-
+        
+            print(f"[DEBUG] Final Notion people payload for slug='{slug}': {people}")
+        
+            # Only set the property if there are valid people
             if people:
                 properties[notion_name] = {"people": people}
+            else:
+                print(f"[DEBUG] No valid Notion users found for slug='{slug}'")
+
 
     return properties
 
@@ -324,34 +333,28 @@ def get_notion_user_id_by_email(email):
             return user["id"]
 
     return None
+    
 def extract_workspace_member_ids(obj, slug):
     ids = []
 
-    if slug == "assignees":
-        members = obj.get("assignees", [])
+    # Check top-level fields (like assignees for tasks)
+    if slug in obj:
+        members = obj.get(slug, [])
+        if isinstance(members, dict):  # single object
+            members = [members]
         for actor in members:
             if actor.get("referenced_actor_type") == "workspace-member":
                 ids.append(actor.get("referenced_actor_id"))
 
-        print(f"[DEBUG] Extracted workspace_member_ids for assignees: {ids}")
-        return ids
-
-    # created_by_actor (already working)
-    if slug == "created_by_actor":
-        actor = obj.get("created_by_actor")
-        if actor and actor.get("type") == "workspace-member":
-            ids.append(actor.get("id"))
-        return ids
-
-    # default for other actor-reference fields
+    # Check values (for deals owner, tasks assignees can be here too)
     values = obj.get("values", {})
     entries = values.get(slug, [])
     for entry in entries:
         if entry.get("attribute_type") == "actor-reference" and entry.get("referenced_actor_type") == "workspace-member":
             ids.append(entry.get("referenced_actor_id"))
 
+    print(f"[DEBUG] Extracted workspace_member_ids for {slug}: {ids}")
     return ids
-
 
 def resolve_attio_people(obj, slug):
     """
