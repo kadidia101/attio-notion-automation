@@ -498,7 +498,10 @@ def sync_object(object_type):
             "Notes": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
         }
     )
-    print(f"[DEBUG] Updated last sync timestamp on page {SYNC_STATUS_PAGE_ID}: {last_sync_time}")
+    if object_type not in ["emails", "calls"]:  # whatever types you want to skip
+        last_sync_time = datetime.utcnow().isoformat()
+        update_notion_sync_page(SYNC_STATUS_PAGE_ID, object_type, last_sync_time)
+        print(f"[DEBUG] Updated last sync timestamp on page {SYNC_STATUS_PAGE_ID}: {last_sync_time} for {object_type}")
 
 
 # =========================
