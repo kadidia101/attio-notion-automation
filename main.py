@@ -330,16 +330,32 @@ def get_notion_user_id_by_email(email):
 
 
 def extract_workspace_member_ids(obj, slug):
+    ids = []
+
+    # ---- TASKS: top-level assignees ----
+    if slug == "assignees" and isinstance(obj.get("assignees"), list):
+        for actor in obj["assignees"]:
+            if actor.get("type") == "workspace-member":
+                ids.append(actor.get("id"))
+        return ids
+
+    # ---- TASKS: created_by_actor ----
+    if slug == "created_by_actor":
+        actor = obj.get("created_by_actor")
+        if actor and actor.get("type") == "workspace-member":
+            return [actor.get("id")]
+
+    # ---- DEFAULT: attribute-based actor-reference ----
     values = obj.get("values", {})
     entries = values.get(slug, [])
 
-    ids = []
     for entry in entries:
         if entry.get("attribute_type") == "actor-reference":
             if entry.get("referenced_actor_type") == "workspace-member":
                 ids.append(entry.get("referenced_actor_id"))
 
     return ids
+
 
 
 def resolve_attio_people(obj, slug):
