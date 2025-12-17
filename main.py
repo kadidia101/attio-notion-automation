@@ -489,7 +489,7 @@ def sync_object(object_type):
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
 
-    last_sync_time = datetime.utcnow().isoformat() + "Z"
+    last_sync_time = datetime.datetime.utcnow().isoformat() + "Z"
 
     update_notion_page(
         page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
