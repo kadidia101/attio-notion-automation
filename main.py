@@ -13,7 +13,6 @@ NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 
 DATABASES = {
     "tasks": os.environ.get("NOTION_DB_TASKS"),
-    "companies": os.environ.get("NOTION_DB_COMPANIES"),
     "deals": os.environ.get("NOTION_DB_DEALS"),
     "campaigns": os.environ.get("NOTION_DB_CAMPAIGNS"),
     "emails": os.environ.get("NOTION_DB_EMAILS"),
@@ -239,10 +238,19 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
             values_list = value if isinstance(value, list) else [value]
             for v in values_list:
                 email = v.get("email") if isinstance(v, dict) else None
-                if email and email in people_lookup:
-                    notion_people.append({"id": people_lookup[email]})
+                if email:
+                    if email in people_lookup:
+                        notion_people.append({"id": people_lookup[email]})
+                        print(f"[DEBUG] Linking {slug}: {email} -> Notion ID {people_lookup[email]}")
+                    else:
+                        print(f"[DEBUG] {slug} email not found in Notion users: {email}")
+                else:
+                    print(f"[DEBUG] {slug} value has no email: {v}")
             if notion_people:
                 properties[notion_name] = {"people": notion_people}
+                print(f"[DEBUG] Assigned {notion_name} property: {properties[notion_name]}")
+            else:
+                print(f"[DEBUG] No valid Notion users found for {notion_name}")
 
         # --- handle other property types ---
         elif prop_type == "title":
@@ -356,11 +364,6 @@ def sync_object(object_type, people_lookup=None):
 # =========================
 # Continuous sync loop
 # =========================
-ATTRIBUTE_OPTION_MAP = {
-    "companies": get_attio_attribute_option_map("companies"),
-    # add later if needed:
-    # "deals": get_attio_attribute_option_map("deals"),
-}
 
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
