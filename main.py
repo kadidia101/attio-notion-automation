@@ -347,7 +347,7 @@ def main_continuous():
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
             # fetch Attio people for emails
-            attio_people = get_attio_people_lookup()
+            attio_people = get_attio_person_by_id()
             
             # fetch Notion workspace members
             workspace_members = get_notion_workspace_members()  # new function
