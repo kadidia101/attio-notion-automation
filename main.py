@@ -2,8 +2,6 @@ import os
 import requests
 import time
 import datetime
-import json
-import datetime
 
 # =========================
 # Load secrets from environment
@@ -79,13 +77,7 @@ FIELD_MAPPING = {
         "record_id": "Attio ID"
     }
 }
-# Define fields to track per object type
-#FIELDS_TO_TRACK = {
-#    "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id", "created_by_actor", "created_at", "record_id"],
-#    "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
-#    "emails": ["email_name", "web_url", "record_id", "created_by"],
-#    "calls": ["title", "call_recording_id", "meeting_id", "workspace_id", "status", "created_by_actor", "created_at", "web_url"],
-#} 
+
 # =========================
 # Headers
 # =========================
@@ -195,52 +187,24 @@ def build_notion_properties(obj, notion_props, object_type):
     for slug, notion_name in mapping.items():
         print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
     
-        # First, get the raw value from top-level or 'values'
+        # first, check if it's in obj["values"] (nested fields like deals)
         if "values" in obj and slug in obj["values"]:
-            entries = obj["values"][slug]
-            print(f"[DEBUG] Pulled from obj['values']: {entries}")
-            if not isinstance(entries, list):
-                entries = [entries]
-            first_entry = entries[0] if entries else None
-            value = None
-    
-            if first_entry:
-                attr_type = first_entry.get("attribute_type")
-                if attr_type == "actor-reference":
-                    # People field
-                    member_ids = extract_workspace_member_ids(obj, slug)
-                    print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
-                    people = []
-                    for member_id in member_ids:
-                        email = get_attio_workspace_member_email(member_id)
-                        print(f"[DEBUG] Attio member {member_id} → email={email}")
-                        notion_user_id = get_notion_user_id_by_email(email)
-                        print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
-                        if notion_user_id:
-                            people.append({"id": notion_user_id})
-                    if people:
-                        properties[notion_name] = {"people": people}
-                    continue  # done with this slug
-                elif attr_type == "text":
-                    value = first_entry.get("value")
-                elif attr_type == "timestamp":
-                    value = first_entry.get("value")  # ISO 8601 string
-                elif attr_type == "status" or attr_type == "select":
-                    value = first_entry.get("status", {}).get("title") or first_entry.get("option", {}).get("title")
-                elif attr_type == "multi-select":
-                    options = first_entry.get("options", [])
-                    value = [o.get("title") for o in options]
-                    
-        elif slug == "record_id" and object_type == "tasks":
-                value = obj.get("id", {}).get("task_id")
+            value = obj["values"][slug]
+            print(f"[DEBUG] Pulled from obj['values']: {value}")
+        # then check top-level obj
         elif slug in obj:
             value = obj[slug]
+            print(f"[DEBUG] Pulled from top-level obj: {value}")
         else:
-            value = extract_value(values, slug)
+            value = None
+            print(f"[DEBUG] Could not find value for slug '{slug}'")
     
         if value is None or notion_name not in notion_props:
             continue
-            
+    
+        # pass value to extract_workspace_member_ids if prop_type is "people"
+    
+
         prop_type = notion_props[notion_name]
 
         # title
@@ -435,15 +399,20 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def sync_object(object_type, record_ids=None):
+def sync_object(object_type):
     objects = get_attio_objects(object_type)
-
-    if record_ids is not None:
-        objects = [obj for obj in objects if get_obj_id(obj, object_type) in record_ids]
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        # Extract record_id
+        print(f"\n[DEBUG] Raw Attio object for {object_type} {obj.get('id', {})}:")
+        # Pretty-print the object for readability
+        import json
+        print(json.dumps(obj, indent=2))
+        if object_type == "companies" and "categories" in obj:
+            print("\n========== RAW ATTIO CATEGORIES ==========")
+            print(obj["categories"])
+            print("=========================================\n")
+        # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
@@ -454,21 +423,29 @@ def sync_object(object_type, record_ids=None):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # Build properties 
         properties = build_notion_properties(obj, notion_props, object_type)
+        if not properties:
+            continue
 
-        # Update or create
+        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
+            print(f"DEBUG properties for {object_type} {record_id}:")
+            print(properties, flush=True)  # force flush so it shows in logs immediately
             update_notion_page(existing_page["id"], properties)
             print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
             print(f"Created {object_type}: {record_id}")
 
-
 # =========================
 # Continuous sync loop
 # =========================
+ATTRIBUTE_OPTION_MAP = {
+    "companies": get_attio_attribute_option_map("companies"),
+    # add later if needed:
+    # "deals": get_attio_attribute_option_map("deals"),
+}
+
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
     while True:
@@ -480,7 +457,7 @@ def main_continuous():
             #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
                 if obj_type in ["emails", "calls"]:
-                    print("Skipping emails and calls...")
+                    print("Skipping tasks...")
                     continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
