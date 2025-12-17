@@ -346,16 +346,23 @@ def main_continuous():
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
-            people_lookup = get_notion_user_id_by_email()
+            # fetch Attio people for emails
             attio_people = get_attio_people_lookup()
+            
+            # fetch Notion workspace members
+            workspace_members = get_notion_workspace_members()  # new function
+            
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
-                sync_object(obj_type, people_lookup, attio_people)
+                sync_object(obj_type, workspace_members, attio_people)
+            
             print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
         except Exception as e:
             print(f"Error during sync: {e}")
+        
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
+
 
 if __name__ == "__main__":
     main_continuous()
