@@ -332,39 +332,55 @@ def get_notion_user_id_by_email(email):
 def extract_workspace_member_ids(obj, slug):
     ids = []
 
+    # TASKS: assignees
     if slug == "assignees":
-        # Try both possible keys
         for key in ["assignees", "assigned_users"]:
             members = obj.get(key, [])
             if isinstance(members, list):
                 for actor in members:
                     if actor.get("type") == "workspace-member":
                         ids.append(actor.get("id"))
-
         return ids
 
-    # DEFAULT: attribute-based actor-reference (for deals etc)
+    # TASKS: created_by_actor
+    if slug == "created_by_actor":
+        actor = obj.get("created_by_actor")
+        if actor and actor.get("type") == "workspace-member":
+            ids.append(actor.get("id"))
+        return ids
+
+    # DEFAULT: attribute-reference in values (e.g., deals)
     values = obj.get("values", {})
     entries = values.get(slug, [])
     for entry in entries:
-        if entry.get("attribute_type") == "actor-reference":
-            if entry.get("referenced_actor_type") == "workspace-member":
-                ids.append(entry.get("referenced_actor_id"))
+        if entry.get("attribute_type") == "actor-reference" and entry.get("referenced_actor_type") == "workspace-member":
+            ids.append(entry.get("referenced_actor_id"))
 
     return ids
 
 
 def resolve_attio_people(obj, slug):
+    """
+    Resolve an Attio workspace-member slug into Notion people property
+    """
+    ids = extract_workspace_member_ids(obj, slug)
     people = []
 
-    for member_id in extract_workspace_member_ids(obj, slug):
+    for member_id in ids:
         email = get_attio_workspace_member_email(member_id)
+        print(f"[DEBUG] Attio member {member_id} → email={email}")
+
         notion_user_id = get_notion_user_id_by_email(email)
+        print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
 
         if notion_user_id:
             people.append({"id": notion_user_id})
+        else:
+            print(f"[DEBUG] No Notion user found for {email}")
 
+    print(f"[DEBUG] Final Notion people payload for slug='{slug}': {people}")
     return people
+
 
 def update_notion_page(page_id, properties):
     url = f"https://api.notion.com/v1/pages/{page_id}"
