@@ -217,7 +217,14 @@ def build_notion_properties(obj, notion_props, object_type):
             people = []
             if isinstance(value, list):
                 for actor in value:
-                    email = get_workspace_member_email(actor.get("id"))
+                    actor_id = actor.get("id")
+                    actor_type = actor.get("type")
+                    
+                    if actor_type != "workspace-member" or not actor_id:
+                        print(f"[DEBUG] Skipping actor (type={actor_type}, id={actor_id})")
+                        continue
+                    
+                    email = get_workspace_member_email(actor_id)
                     uid = find_notion_user_by_email(email)
                     if uid:
                         people.append({"id": uid})
