@@ -329,7 +329,7 @@ def extract_workspace_member_ids(obj, slug):
     ids = []
 
     if slug == "assignees":
-        # Check common locations
+        # Top-level arrays
         for key in ["assignees", "assigned_users"]:
             members = obj.get(key, [])
             if isinstance(members, list):
@@ -337,14 +337,14 @@ def extract_workspace_member_ids(obj, slug):
                     if actor.get("type") == "workspace-member":
                         ids.append(actor.get("id"))
 
-        # Check nested actor-reference in values
+        # Nested actor-reference in values
         values = obj.get("values", {})
         entries = values.get("assignees", [])
         for entry in entries:
-            if entry.get("attribute_type") == "actor-reference":
-                if entry.get("referenced_actor_type") == "workspace-member":
-                    ids.append(entry.get("referenced_actor_id"))
-        print(f"[DEBUG] Raw assignees data: {obj.get('assignees') or obj.get('assigned_users') or obj.get('values', {}).get('assignees')}")
+            # accept either full actor-reference or minimal dict with referenced_actor_type
+            if entry.get("referenced_actor_type") == "workspace-member":
+                ids.append(entry.get("referenced_actor_id"))
+
         print(f"[DEBUG] Extracted workspace_member_ids for assignees: {ids}")
         return ids
 
@@ -363,7 +363,6 @@ def extract_workspace_member_ids(obj, slug):
             ids.append(entry.get("referenced_actor_id"))
 
     return ids
-
 
 def resolve_attio_people(obj, slug):
     """
