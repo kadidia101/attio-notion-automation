@@ -217,6 +217,8 @@ def build_notion_properties(obj, notion_props, object_type):
 
         # -------- PERSON LINKING --------
         if object_type == "tasks" and slug in ["assignees", "created_by_actor"]:
+            print(f"[DEBUG] Processing {slug} for object {obj.get('id')}")
+            print(f"[DEBUG] Raw value: {value}")
             if isinstance(value, list):
                 people_prop = {"people": []}
                 for assignee in value:
