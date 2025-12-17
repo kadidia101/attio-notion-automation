@@ -498,7 +498,7 @@ def sync_object(object_type):
             "Summary": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
         }
     )
-    print(f"[DEBUG] Updated last sync timestamp on page {SYNC_STATUS_PAGE_ID}: {last_sync_time}")
+    print(f"[DEBUG] Updated last sync timestamp on page: {last_sync_time}")
 
 
 # =========================
