@@ -184,11 +184,13 @@ def build_notion_properties(obj, notion_props, object_type):
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
+        print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
         # top-level field
         if slug in obj:
             value = obj[slug]
         else:
             value = extract_value(values, slug)
+            print(f"[DEBUG] Raw extracted value for '{slug}': {value}")
 
         if value is None or notion_name not in notion_props:
             continue
@@ -250,10 +252,26 @@ def build_notion_properties(obj, notion_props, object_type):
                 properties[notion_name] = {"url": value}
         # people
         elif prop_type == "people":
-            people = resolve_attio_people(obj, slug)
+            print(f"[DEBUG] Resolving PEOPLE for slug='{slug}'")
+
+            member_ids = extract_workspace_member_ids(obj, slug)
+            print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
+
+            people = []
+            for member_id in member_ids:
+                email = get_attio_workspace_member_email(member_id)
+                print(f"[DEBUG] Attio member {member_id} → email={email}")
+
+                notion_user_id = get_notion_user_id_by_email(email)
+                print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
+
+                if notion_user_id:
+                    people.append({"id": notion_user_id})
+
+            print(f"[DEBUG] Final Notion people payload: {people}")
+
             if people:
                 properties[notion_name] = {"people": people}
-
 
     return properties
 
