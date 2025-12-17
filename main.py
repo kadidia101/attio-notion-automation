@@ -4,7 +4,7 @@ import time
 import datetime
 import hashlib
 import json
-from datetime import datetime
+import datetime
 
 # =========================
 # Load secrets from environment
