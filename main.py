@@ -494,8 +494,8 @@ def sync_object(object_type):
     update_notion_page(
         page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
         properties={
-            "Last Synced": {"date": {"start": last_sync_time}},
-            "Notes": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
+            "Date": {"date": {"start": last_sync_time}},
+            "Summary": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
         }
     )
     print(f"[DEBUG] Updated last sync timestamp on page {SYNC_STATUS_PAGE_ID}: {last_sync_time}")
