@@ -231,13 +231,13 @@ def build_notion_properties(obj, notion_props, object_type):
                 elif attr_type == "multi-select":
                     options = first_entry.get("options", [])
                     value = [o.get("title") for o in options]
-    
+                    
+        elif slug == "record_id" and object_type == "tasks":
+                value = obj.get("id", {}).get("task_id")
         elif slug in obj:
             value = obj[slug]
-            print(f"[DEBUG] Pulled from top-level obj: {value}")
         else:
-            value = None
-            print(f"[DEBUG] Could not find value for slug '{slug}'")
+            value = extract_value(values, slug)
     
         if value is None or notion_name not in notion_props:
             continue
