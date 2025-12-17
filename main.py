@@ -178,7 +178,7 @@ def extract_value(values, slug):
     # ---- DEFAULT ----
     return entry.get("value")
 
-for slug, notion_name in mapping.items():
+for slug, notion_name in FIELD_MAPPING():
     print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
 
     # Step 1: Extract raw value
