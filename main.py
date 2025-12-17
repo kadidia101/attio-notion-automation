@@ -397,15 +397,14 @@ def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
+    print(f"[DEBUG] Notion properties for {object_type}: {notion_props}")
+
     for obj in objects:
-        print(f"\n[DEBUG] Raw Attio object for {object_type} {obj.get('id', {})}:")
-        # Pretty-print the object for readability
-        import json
-        print(json.dumps(obj, indent=2))
         if object_type == "companies" and "categories" in obj:
             print("\n========== RAW ATTIO CATEGORIES ==========")
             print(obj["categories"])
             print("=========================================\n")
+
         # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
@@ -414,22 +413,39 @@ def sync_object(object_type):
             record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
         if not record_id:
-            print(f"WARNING: {object_type} missing record ID: {obj}")
+            print(f"[WARNING] {object_type} missing record ID: {obj}")
             continue
 
-        properties = build_notion_properties(obj, notion_props, object_type)
+        properties = {}
+
+        # Safely iterate over notion_props
+        for item in notion_props:
+            if not isinstance(item, (list, tuple)) or len(item) != 3:
+                print(f"[WARNING] Skipping malformed notion_prop: {item}")
+                continue
+
+            slug, notion_name, prop_type = item
+
+            # Call your existing function to build this property
+            try:
+                prop_value = build_notion_property(obj, slug, notion_name, prop_type, object_type)
+                if prop_value is not None:
+                    properties.update(prop_value)
+            except Exception as e:
+                print(f"[ERROR] Failed processing property {slug} for {object_type} {record_id}: {e}")
+
         if not properties:
+            print(f"[DEBUG] No properties extracted for {object_type} {record_id}, skipping.")
             continue
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
-            print(f"DEBUG properties for {object_type} {record_id}:")
-            print(properties, flush=True)  # force flush so it shows in logs immediately
+            print(f"[DEBUG] Properties for {object_type} {record_id}: {properties}")
             update_notion_page(existing_page["id"], properties)
-            print(f"Updated {object_type}: {record_id}")
+            print(f"[INFO] Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {record_id}")
+            print(f"[INFO] Created {object_type}: {record_id}")
 
 # =========================
 # Continuous sync loop
