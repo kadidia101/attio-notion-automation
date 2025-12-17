@@ -187,11 +187,42 @@ def build_notion_properties(obj, notion_props, object_type):
     for slug, notion_name in mapping.items():
         print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
     
-        # first, check if it's in obj["values"] (nested fields like deals)
+        # First, get the raw value from top-level or 'values'
         if "values" in obj and slug in obj["values"]:
-            value = obj["values"][slug]
-            print(f"[DEBUG] Pulled from obj['values']: {value}")
-        # then check top-level obj
+            entries = obj["values"][slug]
+            print(f"[DEBUG] Pulled from obj['values']: {entries}")
+            if not isinstance(entries, list):
+                entries = [entries]
+            first_entry = entries[0] if entries else None
+            value = None
+    
+            if first_entry:
+                attr_type = first_entry.get("attribute_type")
+                if attr_type == "actor-reference":
+                    # People field
+                    member_ids = extract_workspace_member_ids(obj, slug)
+                    print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
+                    people = []
+                    for member_id in member_ids:
+                        email = get_attio_workspace_member_email(member_id)
+                        print(f"[DEBUG] Attio member {member_id} → email={email}")
+                        notion_user_id = get_notion_user_id_by_email(email)
+                        print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
+                        if notion_user_id:
+                            people.append({"id": notion_user_id})
+                    if people:
+                        properties[notion_name] = {"people": people}
+                    continue  # done with this slug
+                elif attr_type == "text":
+                    value = first_entry.get("value")
+                elif attr_type == "timestamp":
+                    value = first_entry.get("value")  # ISO 8601 string
+                elif attr_type == "status" or attr_type == "select":
+                    value = first_entry.get("status", {}).get("title") or first_entry.get("option", {}).get("title")
+                elif attr_type == "multi-select":
+                    options = first_entry.get("options", [])
+                    value = [o.get("title") for o in options]
+    
         elif slug in obj:
             value = obj[slug]
             print(f"[DEBUG] Pulled from top-level obj: {value}")
@@ -202,8 +233,14 @@ def build_notion_properties(obj, notion_props, object_type):
         if value is None or notion_name not in notion_props:
             continue
     
-        # pass value to extract_workspace_member_ids if prop_type is "people"
-    
+        # Now map to Notion property based on type
+        prop_type = notion_props[notion_name]["type"]
+        if prop_type == "title":
+            properties[notion_name] = {"title": [{"text": {"content": str(value)}}]}
+        elif prop_type == "rich_text":
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+        elif prop_type == "date":
+
 
         prop_type = notion_props[notion_name]
 
