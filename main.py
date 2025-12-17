@@ -37,7 +37,7 @@ FIELD_MAPPING = {
         "value": "Deal Value",
         "created_at": "Created At",
         "web_url": "Website",
-        "deal_owner": "Deal Owner",
+        "owner": "Deal Owner",
         "record_id": "Attio ID"
     },
     "emails": {
