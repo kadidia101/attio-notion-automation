@@ -346,7 +346,7 @@ def main_continuous():
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
-            people_lookup = get_notion_users()
+            people_lookup = get_notion_user_id_by_email()
             attio_people = get_attio_people_lookup()
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
