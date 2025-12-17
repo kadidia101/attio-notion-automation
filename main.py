@@ -152,6 +152,7 @@ def get_attio_attribute_option_map(object_type):
             }
 
     return option_map
+    
 def extract_value(values, slug):
     entries = values.get(slug, [])
     if not entries:
@@ -199,7 +200,14 @@ def get_notion_people(people_db_id):
             break
         payload["start_cursor"] = cursor
     return email_to_id
-    
+
+def get_attio_user(user_id):
+    """Return user object from Attio by user_id"""
+    url = f"https://api.attio.com/v2/users/{user_id}"
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+    return response.json().get("data")
+
 def get_notion_users():
     """Return a dict mapping email -> Notion user ID."""
     email_to_id = {}
@@ -233,24 +241,40 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
         prop_type = notion_props[notion_name]
 
         # --- handle people linking via Notion user IDs ---
-        if slug in ["assignees", "deal_owner", "created_by_actor"] and people_lookup:
+        if slug in ["assignees", "deal_owner", "created_by_actor"]:
             notion_people = []
             values_list = value if isinstance(value, list) else [value]
+        
             for v in values_list:
-                email = v.get("email") if isinstance(v, dict) else None
-                if email:
-                    if email in people_lookup:
-                        notion_people.append({"id": people_lookup[email]})
-                        print(f"[DEBUG] Linking {slug}: {email} -> Notion ID {people_lookup[email]}")
-                    else:
-                        print(f"[DEBUG] {slug} email not found in Notion users: {email}")
+                email = None
+                # If Attio only gives referenced_actor_id
+                if isinstance(v, dict) and "id" in v:
+                    attio_user = get_attio_user(v["id"])
+                    email = attio_user.get("email") if attio_user else None
+                    name = attio_user.get("name") if attio_user else None
+                    print(f"[DEBUG] Fetched Attio user: {attio_user}")
+                elif isinstance(v, dict):
+                    email = v.get("email")
+                    name = v.get("name")
+        
+                # Try to find Notion ID via email first, fallback to name
+                notion_id = None
+                if email and people_lookup and email in people_lookup:
+                    notion_id = people_lookup[email]
+                    print(f"[DEBUG] Linking {slug} via email: {email} -> Notion ID {notion_id}")
+                elif name and people_lookup and name in people_lookup:
+                    notion_id = people_lookup[name]
+                    print(f"[DEBUG] Linking {slug} via name: {name} -> Notion ID {notion_id}")
                 else:
-                    print(f"[DEBUG] {slug} value has no email: {v}")
+                    print(f"[DEBUG] Could not find Notion user for {slug}: email={email}, name={name}")
+        
+                if notion_id:
+                    notion_people.append({"id": notion_id})
+        
             if notion_people:
                 properties[notion_name] = {"people": notion_people}
                 print(f"[DEBUG] Assigned {notion_name} property: {properties[notion_name]}")
-            else:
-                print(f"[DEBUG] No valid Notion users found for {notion_name}")
+        
 
         # --- handle other property types ---
         elif prop_type == "title":
