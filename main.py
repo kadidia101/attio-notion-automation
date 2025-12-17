@@ -1,5 +1,3 @@
-
-
 import os
 import requests
 import time
@@ -24,22 +22,22 @@ DATABASES = {
 # =========================
 FIELD_MAPPING = {
     "tasks": {
-       "content_plaintext": "Content",
+        "content_plaintext": "Content",
         "is_completed": "Completed?",       # Notion select
         "deadline_at": "Due Date",
         "linked_records": "Linked Records",
         "assignees": "Assigned To",
         "created_by_actor": "Created By",
         "created_at": "Created At",
-        "record_id": "Attio ID"        # text
+        "record_id": "Attio ID"
     },
     "deals": {
-        "name": "Deal",                 # title
-        "stage": "Deal Stage",          # select
-        "value": "Deal Value",          # number
-        "created_at": "Created At",     # date
-        "web_url": "Website",            # url
-        "record_id": "Attio ID"        # text
+        "name": "Deal",
+        "stage": "Deal Stage",
+        "value": "Deal Value",
+        "created_at": "Created At",
+        "web_url": "Website",
+        "record_id": "Attio ID"
     },
     "emails": {
         "email_name": "Email Name",
@@ -48,7 +46,7 @@ FIELD_MAPPING = {
         "created_by": "Created By"
     },
     "calls": {
-        "title": "Call Title",                   # top-level title
+        "title": "Call Title",
         "call_recording_id": "Call ID",
         "meeting_id": "Meeting ID",
         "workspace_id": "Workspace ID",
@@ -75,7 +73,7 @@ FIELD_MAPPING = {
         "region": "Region",
         "institute_type": "Institute Type",
         "organization_type": "Organization Type",
-        "record_id": "Attio ID"        # text
+        "record_id": "Attio ID"
     }
 }
 
@@ -91,6 +89,7 @@ HEADERS = {
 HEADERS_ATTIO = {
     "Authorization": f"Bearer {ATTIO_API_KEY}"
 }
+
 # =========================
 # Helper functions
 # =========================
@@ -111,11 +110,9 @@ def get_attio_objects(object_type, limit=50):
             response.raise_for_status()
             data = response.json().get("data", [])
             all_records.extend(data)
-
             if len(data) < limit:
                 break
             payload["offset"] += limit
-
         return all_records
 
 def get_notion_properties(database_id):
@@ -124,122 +121,56 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
-def get_attio_attribute_option_map(object_type):
-    """
-    Returns:
-    {
-      "categories": {
-        "option_id_1": "B2B",
-        "option_id_2": "B2C"
-      }
-    }
-    """
-    url = f"https://api.attio.com/v2/objects/{object_type}/attributes"
-    response = requests.get(url, headers=HEADERS_ATTIO)
-    response.raise_for_status()
 
-    option_map = {}
-
-    for attr in response.json().get("data", []):
-        slug = attr.get("slug")
-        options = attr.get("options", [])
-
-        if slug and options:
-            option_map[slug] = {
-                opt["id"]: opt["title"]
-                for opt in options
-                if "id" in opt and "title" in opt
-            }
-
-    return option_map
-    
 def extract_value(values, slug):
     entries = values.get(slug, [])
     if not entries:
         return None
-
     entry = entries[0]
     attr_type = entry.get("attribute_type")
-
-    # ---- STATUS / SELECT ----
     if attr_type in ("status", "select"):
         return entry.get("status", {}).get("title") or entry.get("option", {}).get("title")
-
-    # ---- TIMESTAMP / DATE ----
     if attr_type == "timestamp":
         return entry.get("value")
-
-    # ---- CURRENCY / NUMBER ----
     if attr_type == "currency":
         if isinstance(entry.get("currency_value"), (int, float)):
             return entry.get("currency_value")
         if isinstance(entry.get("currency_value"), dict):
             return entry["currency_value"].get("amount")
         return None
-
-    # ---- DEFAULT ----
     return entry.get("value")
-
-def get_notion_people(people_db_id):
-    """Return a dict mapping email -> Notion page ID"""
-    email_to_id = {}
-    url = f"https://api.notion.com/v1/databases/{people_db_id}/query"
-    payload = {"page_size": 100}
-    
-    while True:
-        response = requests.post(url, headers=HEADERS, json=payload)
-        response.raise_for_status()
-        data = response.json()
-        for page in data.get("results", []):
-            props = page["properties"]
-            email_prop = props.get("Email", {}).get("email")
-            if email_prop:
-                email_to_id[email_prop] = page["id"]
-        cursor = data.get("next_cursor")
-        if not cursor:
-            break
-        payload["start_cursor"] = cursor
-    return email_to_id
 
 def get_attio_people():
     """
-    Returns a mapping of Attio person ID -> list of emails
+    Return dict mapping Attio user ID -> {name, email}.
     """
-    url = "https://api.attio.com/v2/objects/people/records/query"
     people = {}
+    url = "https://api.attio.com/v2/objects/people/records/query"
     payload = {"limit": 100, "offset": 0}
 
     while True:
         response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
         response.raise_for_status()
         data = response.json().get("data", [])
-        
+
         for person in data:
-            # Attio person record ID
-            record_id = person.get("id", {}).get("record_id")
-            if not record_id:
+            person_id = person.get("id")
+            if not person_id:
                 continue
-
-            # Collect all emails
             values = person.get("values", {})
-            emails = []
-            for email_entry in values.get("email_addresses", []):
-                email = email_entry.get("email_address")
-                if email:
-                    emails.append(email)
-            
-            if emails:
-                people[record_id] = emails
-
+            emails = values.get("email_addresses", [])
+            email = emails[0]["email_address"] if emails else None
+            name = person.get("name")
+            people[person_id] = {"name": name, "email": email}
         if len(data) < payload["limit"]:
             break
         payload["offset"] += payload["limit"]
-
     return people
 
-
 def get_notion_users():
-    """Return a dict mapping email -> Notion user ID."""
+    """
+    Return dict mapping Notion user email -> Notion user ID.
+    """
     email_to_id = {}
     url = "https://api.notion.com/v1/users"
     while url:
@@ -249,12 +180,11 @@ def get_notion_users():
         for user in data.get("results", []):
             if "person" in user and user["person"].get("email"):
                 email_to_id[user["person"]["email"]] = user["id"]
-        url = data.get("next_cursor")
-        if url:
-            url = f"https://api.notion.com/v1/users?start_cursor={url}"
+        cursor = data.get("next_cursor")
+        url = f"https://api.notion.com/v1/users?start_cursor={cursor}" if cursor else None
     return email_to_id
-    
-def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
+
+def build_notion_properties(obj, notion_props, object_type, people_lookup=None, attio_people=None):
     properties = {}
     values = obj.get("values", {})
     mapping = FIELD_MAPPING.get(object_type, {})
@@ -270,41 +200,35 @@ def build_notion_properties(obj, notion_props, object_type, people_lookup=None):
 
         prop_type = notion_props[notion_name]
 
-        # --- handle people linking via Notion user IDs ---
-        if slug in ["assignees", "deal_owner", "created_by_actor"]:
+        # --- handle people linking ---
+        if slug in ["assignees", "created_by_actor", "deal_owner"] and people_lookup and attio_people:
             notion_people = []
             values_list = value if isinstance(value, list) else [value]
-        
             for v in values_list:
-                email = None
-                # If Attio only gives referenced_actor_id
+                email, name = None, None
                 if isinstance(v, dict) and "id" in v:
-                    attio_user = get_attio_people(v["id"])
-                    email = attio_user.get("email") if attio_user else None
-                    name = attio_user.get("name") if attio_user else None
-                    print(f"[DEBUG] Fetched Attio user: {attio_user}")
+                    attio_id = v["id"]
+                    attio_user = attio_people.get(attio_id)
+                    if attio_user:
+                        email = attio_user.get("email")
+                        name = attio_user.get("name")
+                        print(f"[DEBUG] Fetched Attio user: {attio_user}")
                 elif isinstance(v, dict):
                     email = v.get("email")
                     name = v.get("name")
-        
-                # Try to find Notion ID via email first, fallback to name
                 notion_id = None
-                if email and people_lookup and email in people_lookup:
+                if email and email in people_lookup:
                     notion_id = people_lookup[email]
                     print(f"[DEBUG] Linking {slug} via email: {email} -> Notion ID {notion_id}")
-                elif name and people_lookup and name in people_lookup:
+                elif name and name in people_lookup:
                     notion_id = people_lookup[name]
                     print(f"[DEBUG] Linking {slug} via name: {name} -> Notion ID {notion_id}")
                 else:
                     print(f"[DEBUG] Could not find Notion user for {slug}: email={email}, name={name}")
-        
                 if notion_id:
                     notion_people.append({"id": notion_id})
-        
             if notion_people:
                 properties[notion_name] = {"people": notion_people}
-                print(f"[DEBUG] Assigned {notion_name} property: {properties[notion_name]}")
-        
 
         # --- handle other property types ---
         elif prop_type == "title":
@@ -357,14 +281,7 @@ def create_notion_item(database_id, properties):
 
 def find_notion_page_by_attio_id(database_id, attio_id):
     url = f"https://api.notion.com/v1/databases/{database_id}/query"
-    payload = {
-        "filter": {
-            "property": "Attio ID",
-            "rich_text": {
-                "equals": attio_id
-            }
-        }
-    }
+    payload = {"filter": {"property": "Attio ID", "rich_text": {"equals": attio_id}}}
     response = requests.post(url, headers=HEADERS, json=payload)
     response.raise_for_status()
     results = response.json().get("results", [])
@@ -380,27 +297,25 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def sync_object(object_type, people_lookup=None):
+def sync_object(object_type, people_lookup=None, attio_people=None):
     if people_lookup is None:
-        people_lookup = get_notion_users()  # fetch Notion users once
+        people_lookup = get_notion_users()
+    if attio_people is None:
+        attio_people = get_attio_people()
 
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
         id_obj = obj.get("id", {})
-        if object_type == "tasks":
-            record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
-        else:
-            record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
-
+        record_id = id_obj.get("task_id") if object_type == "tasks" else id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
         if not record_id:
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # Build properties including Attio ID and people
-        properties = build_notion_properties(obj, notion_props, object_type, people_lookup=people_lookup)
-        # Always ensure Attio ID is saved
+        properties = build_notion_properties(obj, notion_props, object_type, people_lookup, attio_people)
+
+        # Always save Attio ID
         if "Attio ID" in notion_props:
             properties["Attio ID"] = {"rich_text": [{"text": {"content": record_id}}]}
 
@@ -418,25 +333,19 @@ def sync_object(object_type, people_lookup=None):
 # =========================
 # Continuous sync loop
 # =========================
-
 def main_continuous():
-    sleep_minutes = 15  # adjust interval as needed
+    sleep_minutes = 15
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
+            people_lookup = get_notion_users()
+            attio_people = get_attio_people()
             for obj_type in DATABASES.keys():
                 print(f"Syncing {obj_type}...")
-                sync_object(obj_type)
+                sync_object(obj_type, people_lookup, attio_people)
             print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
-         #   for obj_type in DATABASES.keys():
-         #       if obj_type in ["tasks", "deals", "campaigns"]:
-         #           print("Skipping all but companies...")
-         #           continue
-         #       print(f"Syncing {obj_type}...")
-         #       sync_object(obj_type)
         except Exception as e:
             print(f"Error during sync: {e}")
-
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
 
