@@ -305,7 +305,12 @@ def sync_object(object_type):
         print(f"\n[DEBUG] Processing {object_type} {idx}/{len(objects)}: {obj.get('id') or 'No ID'}")
 
         id_obj = obj.get("id", {})
-        record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
+        id_obj = obj.get("id", {})
+        if object_type == "tasks":
+            record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
+        else:
+            record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
+
         if not record_id:
             print(f"[DEBUG] Skipping {object_type} because no record_id found: {obj}")
             continue
