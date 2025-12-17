@@ -181,109 +181,93 @@ def extract_value(values, slug):
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
 
-    for slug, notion_name, prop_type in notion_props:
-        # Extract raw value safely
+    for slug, notion_name in notion_props.items():
+        prop_type = notion_props[slug].get("type")
+
+        # Extract raw value
+        raw_value = None
         if object_type == "deals" and "values" in obj:
-            raw_list = obj["values"].get(slug, [])
+            raw_value = obj["values"].get(slug)
         else:
-            raw_list = obj.get(slug, [])
+            raw_value = obj.get(slug)
 
         print(f"[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
-        print(f"[DEBUG] Raw extracted value for '{slug}': {raw_list}")
+        print(f"[DEBUG] Raw extracted value for '{slug}': {raw_value}")
 
-        # Skip if empty
-        if not raw_list:
-            continue
-
-        # Helper to safely get first element from list
-        def first_dict_value(lst, key="value"):
-            if isinstance(lst, list) and lst:
-                first = lst[0]
-                if isinstance(first, dict):
-                    return first.get(key)
-                return str(first)
-            return None
-
+        # Text/title
         if prop_type == "title":
-            value = first_dict_value(raw_list)
-            if value is not None:
+            if raw_value:
+                value = raw_value[0]["value"] if isinstance(raw_value, list) else str(raw_value)
                 properties[notion_name] = {"title": [{"text": {"content": value}}]}
-
+        
+        # Select / Status
         elif prop_type == "select":
-            value = None
-            if isinstance(raw_list, list):
-                first = raw_list[0]
-                if isinstance(first, dict):
-                    # status type (deals) or select type (tasks)
-                    value = first.get("status", {}).get("title") or first.get("name") or first.get("value")
+            if raw_value:
+                if isinstance(raw_value, list):
+                    status = raw_value[0].get("status") or raw_value[0]
+                    name = status.get("title") if isinstance(status, dict) else str(status)
                 else:
-                    value = str(first)
-            if value:
-                properties[notion_name] = {"select": {"name": value}}
+                    name = str(raw_value)
+                properties[notion_name] = {"select": {"name": name}}
 
-        elif prop_type == "multi_select":
-            values = []
-            if isinstance(raw_list, list):
-                for item in raw_list:
-                    if isinstance(item, dict):
-                        name = item.get("name") or item.get("value") or item.get("status", {}).get("title")
-                        if name:
-                            values.append({"name": name})
-                    else:
-                        values.append({"name": str(item)})
-            if values:
-                properties[notion_name] = {"multi_select": values}
-
+        # Date
         elif prop_type == "date":
-            value = first_dict_value(raw_list)
-            if value:
-                properties[notion_name] = {"date": {"start": value}}
+            if raw_value:
+                start = raw_value[0].get("value") if isinstance(raw_value, list) else raw_value
+                properties[notion_name] = {"date": {"start": start}}
 
-        elif prop_type == "url":
-            value = first_dict_value(raw_list)
-            if value:
-                properties[notion_name] = {"url": value}
-
+        # People (tasks assignees, created_by, deals owner)
         elif prop_type == "people":
             print(f"[DEBUG] Resolving PEOPLE for slug='{slug}'")
-            member_ids = []
 
-            # tasks-style: list of dicts with referenced_actor_id
-            if isinstance(raw_list, list):
-                for item in raw_list:
-                    if isinstance(item, dict):
-                        # actor-reference for deals
-                        if item.get("referenced_actor_type") == "workspace-member":
-                            member_ids.append(item.get("referenced_actor_id"))
-                        # tasks may store differently
-                        elif item.get("workspace_member_id"):
-                            member_ids.append(item.get("workspace_member_id"))
-
-            print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
+            if object_type == "deals" and slug == "owner":
+                # Deal owner is nested under values
+                member_ids = extract_workspace_member_ids(obj.get("values", {}), slug)
+                print(f"[DEBUG] Attio deal_owner workspace_member_ids: {member_ids}")
+            else:
+                member_ids = extract_workspace_member_ids(obj, slug)
+                print(f"[DEBUG] Attio workspace_member_ids: {member_ids}")
 
             people = []
             for member_id in member_ids:
                 email = get_attio_workspace_member_email(member_id)
                 print(f"[DEBUG] Attio member {member_id} → email={email}")
+
                 notion_user_id = get_notion_user_id_by_email(email)
                 print(f"[DEBUG] Email {email} → Notion user id={notion_user_id}")
+
                 if notion_user_id:
                     people.append({"id": notion_user_id})
 
             print(f"[DEBUG] Final Notion people payload: {people}")
+
             if people:
                 properties[notion_name] = {"people": people}
 
+        # URL
+        elif prop_type == "url":
+            if raw_value:
+                url = raw_value[0]["value"] if isinstance(raw_value, list) else str(raw_value)
+                properties[notion_name] = {"url": url}
+
+        # Rich text
         elif prop_type == "rich_text":
-            value = first_dict_value(raw_list)
-            if value:
-                properties[notion_name] = {"rich_text": [{"text": {"content": value}}]}
+            if raw_value:
+                text = raw_value[0]["text"]["content"] if isinstance(raw_value, list) else str(raw_value)
+                properties[notion_name] = {"rich_text": [{"text": {"content": text}}]}
+
+        # Multi-select
+        elif prop_type == "multi_select":
+            options = []
+            if raw_value and isinstance(raw_value, list):
+                for item in raw_value:
+                    name = item.get("name") or str(item)
+                    options.append({"name": name})
+            if options:
+                properties[notion_name] = {"multi_select": options}
 
         else:
-            # fallback: just store string
-            value = first_dict_value(raw_list)
-            if value:
-                properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+            print(f"[DEBUG] Skipping unsupported property type '{prop_type}' for slug '{slug}'")
 
     return properties
 
@@ -397,14 +381,15 @@ def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
-    print(f"[DEBUG] Notion properties for {object_type}: {notion_props}")
-
     for obj in objects:
+        print(f"\n[DEBUG] Raw Attio object for {object_type} {obj.get('id', {})}:")
+        # Pretty-print the object for readability
+        import json
+        print(json.dumps(obj, indent=2))
         if object_type == "companies" and "categories" in obj:
             print("\n========== RAW ATTIO CATEGORIES ==========")
             print(obj["categories"])
             print("=========================================\n")
-
         # Extract correct record_id
         id_obj = obj.get("id", {})
         if object_type == "tasks":
@@ -413,39 +398,22 @@ def sync_object(object_type):
             record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
         if not record_id:
-            print(f"[WARNING] {object_type} missing record ID: {obj}")
+            print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        properties = {}
-
-        # Safely iterate over notion_props
-        for item in notion_props:
-            if not isinstance(item, (list, tuple)) or len(item) != 3:
-                print(f"[WARNING] Skipping malformed notion_prop: {item}")
-                continue
-
-            slug, notion_name, prop_type = item
-
-            # Call your existing function to build this property
-            try:
-                prop_value = build_notion_property(obj, slug, notion_name, prop_type, object_type)
-                if prop_value is not None:
-                    properties.update(prop_value)
-            except Exception as e:
-                print(f"[ERROR] Failed processing property {slug} for {object_type} {record_id}: {e}")
-
+        properties = build_notion_properties(obj, notion_props, object_type)
         if not properties:
-            print(f"[DEBUG] No properties extracted for {object_type} {record_id}, skipping.")
             continue
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
         if existing_page:
-            print(f"[DEBUG] Properties for {object_type} {record_id}: {properties}")
+            print(f"DEBUG properties for {object_type} {record_id}:")
+            print(properties, flush=True)  # force flush so it shows in logs immediately
             update_notion_page(existing_page["id"], properties)
-            print(f"[INFO] Updated {object_type}: {record_id}")
+            print(f"Updated {object_type}: {record_id}")
         else:
             create_notion_item(DATABASES[object_type], properties)
-            print(f"[INFO] Created {object_type}: {record_id}")
+            print(f"Created {object_type}: {record_id}")
 
 # =========================
 # Continuous sync loop
@@ -479,3 +447,4 @@ def main_continuous():
 
 if __name__ == "__main__":
     main_continuous()
+
