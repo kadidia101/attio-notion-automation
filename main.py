@@ -394,6 +394,10 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
+        print(f"\n[DEBUG] Raw Attio object for {object_type} {obj.get('id', {})}:")
+        # Pretty-print the object for readability
+        import json
+        print(json.dumps(obj, indent=2))
         if object_type == "companies" and "categories" in obj:
             print("\n========== RAW ATTIO CATEGORIES ==========")
             print(obj["categories"])
