@@ -437,16 +437,16 @@ def main_continuous():
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
+            #for obj_type in DATABASES.keys():
+            #    print(f"Syncing {obj_type}...")
+            #    sync_object(obj_type)
+            #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
+                if obj_type in ["tasks"]:
+                    print("Skipping tasks...")
+                    continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
-            print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
-         #   for obj_type in DATABASES.keys():
-         #       if obj_type in ["tasks", "deals", "campaigns"]:
-         #           print("Skipping all but companies...")
-         #           continue
-         #       print(f"Syncing {obj_type}...")
-         #       sync_object(obj_type)
         except Exception as e:
             print(f"Error during sync: {e}")
 
