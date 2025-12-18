@@ -274,24 +274,33 @@ def sync_meetings():
     for meeting in meetings:
         id_obj = meeting.get("id", {})
         meeting_id = id_obj.get("meeting_id")
-
+    
         if not meeting_id:
             print(f"[DEBUG] Skipping meeting without meeting_id: {meeting}")
             continue
-
-        # Fetch call recordings
+    
+        # Fix: extract status properly
+        meeting_status = meeting.get("status") or meeting.get("data", {}).get("status")
+        meeting["status"] = meeting_status
+    
+        # Fetch call recordings BEFORE computing hash
         try:
             call_recordings = get_call_recordings(meeting_id)
             if call_recordings:
-                meeting["call_recording_links"] = [cr.get("web_url") for cr in call_recordings if cr.get("web_url")]
+                meeting["call_recording_links"] = [
+                    cr.get("web_url") for cr in call_recordings if cr.get("web_url")
+                ]
+            else:
+                meeting["call_recording_links"] = []
         except Exception as e:
             print(f"[DEBUG] Could not fetch call recordings for {meeting_id}: {e}")
             meeting["call_recording_links"] = []
-
+    
+        # Debugging
         print(f"[DEBUG] Meeting {meeting_id} call_recording_links: {meeting.get('call_recording_links')}")
         print(f"[DEBUG] Meeting {meeting_id} status: {meeting.get('status')}")
-
-        # Compute hash
+    
+        # --- Compute hash AFTER call_recording_links and status are set ---
         fields_to_track = FIELDS_TO_TRACK.get("calls", [])
         current_hash = compute_object_hash(meeting, fields_to_track)
 
