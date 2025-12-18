@@ -549,7 +549,7 @@ def main_continuous():
 
             # Sync calls separately
             print("Syncing calls...")
-            sync_calls()
+            sync_meetings()
 
             print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
         except Exception as e:
