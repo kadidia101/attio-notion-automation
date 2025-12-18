@@ -104,12 +104,13 @@ HEADERS_ATTIO = {
 # =========================
 
 def get_attio_objects(object_type, limit=50):
+    """Fetch Attio objects for tasks/deals/emails/campaigns"""
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
         response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
         return response.json().get("data", [])
-    else:
+    elif object_type in ["deals", "emails", "campaigns"]:
         url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
         payload = {"limit": limit, "offset": 0}
         all_records = []
@@ -119,12 +120,27 @@ def get_attio_objects(object_type, limit=50):
             response.raise_for_status()
             data = response.json().get("data", [])
             all_records.extend(data)
-
             if len(data) < limit:
                 break
             payload["offset"] += limit
 
         return all_records
+    else:
+        raise ValueError(f"Use `get_call_recordings()` for calls, not {object_type}")
+
+def get_meetings(limit=50):
+    """Fetch all meetings from Attio"""
+    url = f"https://api.attio.com/v2/meetings?limit={limit}"
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+    return response.json().get("data", [])
+
+def get_call_recordings(meeting_id):
+    """Fetch call recordings for a specific meeting"""
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+    return response.json().get("data", [])
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
@@ -132,6 +148,7 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
+    
 def get_attio_attribute_option_map(object_type):
     """
     Returns:
@@ -441,6 +458,67 @@ def compute_object_hash(obj, fields_to_track):
     serialized = json.dumps(relevant_data, sort_keys=True)
     return hashlib.md5(serialized.encode()).hexdigest()
 
+def sync_calls():
+    notion_props = get_notion_properties(DATABASES["calls"])
+    meetings = get_meetings()
+
+    total_recordings = 0
+
+    for meeting in meetings:
+        meeting_id = meeting.get("id")
+        if not meeting_id:
+            print(f"[WARN] Meeting missing ID: {meeting}")
+            continue
+
+        recordings = get_call_recordings(meeting_id)
+
+        for rec in recordings:
+            call_recording_id = rec.get("id")
+            if not call_recording_id:
+                print(f"[WARN] Recording missing ID: {rec}")
+                continue
+
+            # Include meeting_id in the object for Notion properties
+            rec["meeting_id"] = meeting_id
+
+            # Compute hash
+            fields_to_track = FIELDS_TO_TRACK["calls"]
+            current_hash = compute_object_hash(rec, fields_to_track)
+
+            # Check existing page
+            existing_page = find_notion_page_by_attio_id(DATABASES["calls"], call_recording_id)
+            last_hash = None
+            if existing_page:
+                last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
+                last_hash_text = last_hash_prop.get("rich_text", [])
+                if last_hash_text:
+                    last_hash = last_hash_text[0]["text"]["content"]
+
+            if last_hash == current_hash:
+                print(f"SKIP call {call_recording_id}: no changes since last sync")
+                continue
+
+            # Build Notion properties (reuses your existing function)
+            rec["call_recording_id"] = call_recording_id
+            properties = build_notion_properties(rec, notion_props, "calls")
+            properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
+
+            # Update or create
+            if existing_page:
+                update_notion_page(existing_page["id"], properties)
+                print(f"Updated call: {call_recording_id}")
+            else:
+                create_notion_item(DATABASES["calls"], properties)
+                print(f"Created call: {call_recording_id}")
+
+            total_recordings += 1
+
+    # Optional: update last sync timestamp somewhere
+    last_sync_time = datetime.datetime.utcnow().isoformat() + "Z"
+    print(f"[DEBUG] Total call recordings synced: {total_recordings}")
+    return total_recordings
+
+
 def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
@@ -508,24 +586,32 @@ def sync_object(object_type):
 # =========================
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
+    SKIP_OBJECTS = ["tasks", "deals", "campaigns", "emails"]  # objects to skip in the main loop
+
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
-            #for obj_type in DATABASES.keys():
-            #    print(f"Syncing {obj_type}...")
-            #    sync_object(obj_type)
-            #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
+            # Sync all object types except skipped ones and calls
             for obj_type in DATABASES.keys():
-                if obj_type in ["tasks", "deals", "campaigns", "emails"]:
-                    print("Skipping tasks, campaigns, emails and deals...")
+                if obj_type in SKIP_OBJECTS:
+                    print(f"Skipping {obj_type}...")
+                    continue
+                if obj_type == "calls":
                     continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
+
+            # Sync calls separately
+            print("Syncing calls...")
+            sync_calls()
+
+            print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
         except Exception as e:
             print(f"Error during sync: {e}")
 
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
+
 
 if __name__ == "__main__":
     main_continuous()
