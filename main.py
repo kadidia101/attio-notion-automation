@@ -450,6 +450,8 @@ def sync_object(object_type):
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
+        elif object_type == "calls":
+            record_id = id_obj.get("call_id") if isinstance(id_obj, dict) else str(id_obj)
         else:
             record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
