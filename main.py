@@ -208,76 +208,60 @@ def extract_value(values, slug):
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
     values = obj.get("values", {})
-    
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
-        print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
-    
-        # First, get the raw value from top-level or 'values'
-        if "values" in obj and slug in obj["values"]:
+        value = None
+
+        # Special case for call_recording_links
+        if slug == "call_recording_links" and "call_recording_links" in obj:
+            value = obj["call_recording_links"]
+        
+        # Otherwise, extract value from top-level or 'values'
+        elif "values" in obj and slug in obj["values"]:
             entries = obj["values"][slug]
             if not isinstance(entries, list):
                 entries = [entries]
             first_entry = entries[0] if entries else None
-            value = None
-    
             if first_entry:
                 attr_type = first_entry.get("attribute_type")
-                if attr_type == "actor-reference":
-                    # People field
-                    member_ids = extract_workspace_member_ids(obj, slug)
-                    people = []
-                    for member_id in member_ids:
-                        email = get_attio_workspace_member_email(member_id)
-                        notion_user_id = get_notion_user_id_by_email(email)
-                        if notion_user_id:
-                            people.append({"id": notion_user_id})
-                    if people:
-                        properties[notion_name] = {"people": people}
-                    continue
-                elif attr_type == "text":
+                if attr_type == "text":
                     value = first_entry.get("value")
                 elif attr_type == "timestamp":
                     value = first_entry.get("value")
                 elif attr_type in ("status", "select"):
                     value = first_entry.get("status", {}).get("title") or first_entry.get("option", {}).get("title")
                 elif attr_type == "multi-select":
-                    options = first_entry.get("options", [])
-                    value = [o.get("title") for o in options]
-    
+                    value = [o.get("title") for o in first_entry.get("options", [])]
         elif slug in obj:
             value = obj[slug]
-        else:
-            value = None
-    
+
         if value is None or notion_name not in notion_props:
             continue
-            
+
         prop_type = notion_props[notion_name]
 
-        # --- Standard Notion types ---
+        # Handle rich_text, url, multi_select for call_recording_links
+        if slug == "call_recording_links" and prop_type in ["rich_text", "url", "multi_select"]:
+            links = value if isinstance(value, list) else [value]
+            rich_text_entries = []
+            for link in links:
+                if isinstance(link, str) and link.startswith("http"):
+                    rich_text_entries.append({"text": {"content": link}})
+            if rich_text_entries:
+                properties[notion_name] = {"rich_text": rich_text_entries}
+            continue
+
+        # Normal types
         if prop_type == "title":
             properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "rich_text":
             properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
         elif prop_type == "select":
-            if slug == "is_completed":
-                value = "Completed" if value else "Not Completed"
             properties[notion_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
             values_list = value if isinstance(value, list) else [value]
-            options = []
-            for v in values_list:
-                if isinstance(v, dict) and "option" in v and isinstance(v["option"], dict):
-                    title = v["option"].get("title", "Unknown")
-                elif isinstance(v, dict):
-                    title = v.get("title") or v.get("target_record_id") or "Unknown"
-                else:
-                    title = str(v)
-                title = str(title).strip()
-                if title:
-                    options.append({"name": title})
+            options = [{"name": str(v)} for v in values_list if v]
             if options:
                 properties[notion_name] = {"multi_select": options}
         elif prop_type == "number":
@@ -295,17 +279,55 @@ def build_notion_properties(obj, notion_props, object_type):
             if people:
                 properties[notion_name] = {"people": people}
 
-        # --- Special handling for call recording links ---
-        elif slug == "call_recording_links" and prop_type in ["rich_text", "url", "multi_select"]:
-            links = value if isinstance(value, list) else [value]
-            rich_text_entries = []
-            for link in links:
-                if isinstance(link, str) and link.startswith("http"):
-                    rich_text_entries.append({"text": {"content": link}})
-            if rich_text_entries:
-                properties[notion_name] = {"rich_text": rich_text_entries}
-
     return properties
+
+
+def sync_meetings():
+    meetings = get_meetings()
+    notion_props = get_notion_properties(DATABASES["calls"])
+
+    for meeting in meetings:
+        # Extract workspace_id and meeting_id
+        id_obj = meeting.get("id", {})
+        workspace_id = id_obj.get("workspace_id")
+        meeting_id = id_obj.get("meeting_id")
+        if not meeting_id or not workspace_id:
+            print(f"Skipping meeting with missing ID: {meeting}")
+            continue
+
+        # Fetch call recordings
+        call_recordings = get_call_recordings(workspace_id, meeting_id)
+        if call_recordings:
+            meeting["call_recording_links"] = [cr.get("web_url") for cr in call_recordings if cr.get("web_url")]
+
+        # Compute hash
+        fields_to_track = FIELDS_TO_TRACK.get("calls", [])
+        current_hash = compute_object_hash(meeting, fields_to_track)
+
+        # Check existing Notion page
+        record_id = meeting_id
+        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], record_id)
+        last_hash = None
+        if existing_page:
+            last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
+            last_hash_text = last_hash_prop.get("rich_text", [])
+            if last_hash_text:
+                last_hash = last_hash_text[0]["text"]["content"]
+
+        if last_hash == current_hash:
+            print(f"SKIP meeting {record_id}: no changes since last sync")
+            continue
+
+        properties = build_notion_properties(meeting, notion_props, "calls")
+        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
+
+        if existing_page:
+            update_notion_page(existing_page["id"], properties)
+            print(f"Updated meeting: {record_id}")
+        else:
+            create_notion_item(DATABASES["calls"], properties)
+            print(f"Created meeting: {record_id}")
+
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
@@ -417,51 +439,6 @@ def compute_object_hash(obj, fields_to_track):
     serialized = json.dumps(relevant_data, sort_keys=True)
     return hashlib.md5(serialized.encode()).hexdigest()
     
-def sync_meetings():
-    notion_props = get_notion_properties(DATABASES["calls"])
-    meetings = get_meetings()
-
-    for meeting in meetings:
-        meeting_id = meeting.get("id")
-        if not meeting_id:
-            continue
-
-        # Fetch call recordings
-        call_recordings = get_call_recordings(meeting_id=meeting["meeting_id"])
-        if call_recordings:
-            meeting["call_recording_links"] = [
-                cr.get("web_url") for cr in call_recordings if cr.get("web_url")
-            ]
-
-        # Compute hash for tracking changes
-        fields_to_track = FIELDS_TO_TRACK.get("calls", [])
-        current_hash = compute_object_hash(meeting, fields_to_track)
-
-        # Check if already in Notion
-        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
-        last_hash = None
-        if existing_page:
-            last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
-            last_hash_text = last_hash_prop.get("rich_text", [])
-            if last_hash_text:
-                last_hash = last_hash_text[0]["text"]["content"]
-
-        if last_hash == current_hash:
-            print(f"SKIP meeting {meeting_id}: no changes since last sync")
-            continue
-
-        # Build properties and include hash
-        properties = build_notion_properties(meeting, notion_props, "calls")
-        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
-
-        # Create or update Notion page
-        if existing_page:
-            update_notion_page(existing_page["id"], properties)
-            print(f"Updated meeting: {meeting_id}")
-        else:
-            create_notion_item(DATABASES["calls"], properties)
-            print(f"Created meeting: {meeting_id}")
-
 
 
 def sync_object(object_type):
