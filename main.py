@@ -52,7 +52,7 @@ FIELD_MAPPING = {
     },
     "calls": {
         "title": "Call Title",
-        "call_recording_links": "Call Recording Links",
+        "web_url": "Call Recording Links",
         "record_id": "Attio ID",
         "status": "Status",
         "created_at": "Created At"
