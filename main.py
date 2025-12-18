@@ -53,7 +53,7 @@ FIELD_MAPPING = {
     "calls": {
         "title": "Call Title",
         "call_recording_links": "Call Recording Links",
-        "meeting_id": "Meeting ID",
+        "record_id": "Meeting ID",
         "workspace_id": "Workspace ID",
         "status": "Status",
         "created_by_actor": "Created By",
