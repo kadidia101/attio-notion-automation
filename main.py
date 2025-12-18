@@ -427,7 +427,7 @@ def sync_meetings():
             continue
 
         # Fetch call recordings
-        call_recordings = get_call_recordings(meeting_id)
+        call_recordings = get_call_recordings(meeting_id=meeting["meeting_id"])
         if call_recordings:
             meeting["call_recording_links"] = [
                 cr.get("web_url") for cr in call_recordings if cr.get("web_url")
