@@ -136,7 +136,7 @@ def get_meetings(limit=50):
     return response.json().get("data", [])
 
 def get_call_recordings(meeting_id):
-    """Fetch call recordings for a specific meeting"""
+    """Fetch all call recordings for a specific meeting"""
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
@@ -296,7 +296,8 @@ def sync_meetings():
             continue
 
         # Fetch call recordings
-        call_recordings = get_call_recordings(workspace_id, meeting_id)
+        call_recordings = get_call_recordings(meeting_id)
+
         if call_recordings:
             meeting["call_recording_links"] = [cr.get("web_url") for cr in call_recordings if cr.get("web_url")]
 
