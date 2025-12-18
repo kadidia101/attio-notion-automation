@@ -462,31 +462,34 @@ def sync_calls():
     notion_props = get_notion_properties(DATABASES["calls"])
     meetings = get_meetings()
 
-    total_recordings = 0
+    total_calls = 0
 
     for meeting in meetings:
         meeting_id = meeting.get("id")
         if not meeting_id:
-            print(f"[WARN] Meeting missing ID: {meeting}")
+            print(f"[WARNING] Meeting missing ID: {meeting}")
             continue
 
-        recordings = get_call_recordings(meeting_id)
+        # Fetch call recordings for this meeting
+        try:
+            call_recordings = get_call_recordings(meeting_id)
+        except Exception as e:
+            print(f"[ERROR] Could not fetch call recordings for meeting {meeting_id}: {e}")
+            continue
 
-        for rec in recordings:
-            call_recording_id = rec.get("id")
-            if not call_recording_id:
-                print(f"[WARN] Recording missing ID: {rec}")
+        for call in call_recordings:
+            call_id = call.get("id")
+            if not call_id:
+                print(f"[WARNING] Call recording missing ID: {call}")
                 continue
 
-            # Include meeting_id in the object for Notion properties
-            rec["meeting_id"] = meeting_id
+            # Compute hash for deduplication
+            fields_to_track = FIELDS_TO_TRACK.get("calls", [])
+            current_hash = compute_object_hash(call, fields_to_track)
 
-            # Compute hash
-            fields_to_track = FIELDS_TO_TRACK["calls"]
-            current_hash = compute_object_hash(rec, fields_to_track)
+            # Check if page already exists
+            existing_page = find_notion_page_by_attio_id(DATABASES["calls"], call_id)
 
-            # Check existing page
-            existing_page = find_notion_page_by_attio_id(DATABASES["calls"], call_recording_id)
             last_hash = None
             if existing_page:
                 last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
@@ -495,29 +498,26 @@ def sync_calls():
                     last_hash = last_hash_text[0]["text"]["content"]
 
             if last_hash == current_hash:
-                print(f"SKIP call {call_recording_id}: no changes since last sync")
+                print(f"SKIP call {call_id}: no changes since last sync")
                 continue
 
-            # Build Notion properties (reuses your existing function)
-            rec["call_recording_id"] = call_recording_id
-            properties = build_notion_properties(rec, notion_props, "calls")
+            # Build Notion properties
+            # Include meeting_id explicitly in call object for reference
+            call["meeting_id"] = meeting_id
+            properties = build_notion_properties(call, notion_props, "calls")
             properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
 
-            # Update or create
+            # Update or create page
             if existing_page:
                 update_notion_page(existing_page["id"], properties)
-                print(f"Updated call: {call_recording_id}")
+                print(f"Updated call: {call_id}")
             else:
                 create_notion_item(DATABASES["calls"], properties)
-                print(f"Created call: {call_recording_id}")
+                print(f"Created call: {call_id}")
 
-            total_recordings += 1
+            total_calls += 1
 
-    # Optional: update last sync timestamp somewhere
-    last_sync_time = datetime.datetime.utcnow().isoformat() + "Z"
-    print(f"[DEBUG] Total call recordings synced: {total_recordings}")
-    return total_recordings
-
+    print(f"[DEBUG] Total calls synced: {total_calls}")
 
 def sync_object(object_type):
     objects = get_attio_objects(object_type)
