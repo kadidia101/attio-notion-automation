@@ -206,17 +206,11 @@ def extract_value(values, slug):
     return entry.get("value")
 
 def build_notion_properties(obj, notion_props, object_type):
-    """
-    Build Notion properties for calls/meetings.
-    Correctly maps top-level and ID fields from Attio.
-    """
     properties = {}
     mapping = FIELD_MAPPING.get(object_type, {})
 
     id_obj = obj.get("id", {})
-    workspace_id = id_obj.get("workspace_id")
     meeting_id = id_obj.get("meeting_id")
-    call_recording_id = id_obj.get("call_recording_id")
 
     # Top-level fields
     status = obj.get("status")
@@ -227,14 +221,14 @@ def build_notion_properties(obj, notion_props, object_type):
     for slug, notion_name in mapping.items():
         value = None
 
-        if slug == "record_id":
-            value = call_recording_id
+        if slug == "record_id":  # Attio ID used for deduplication
+            value = meeting_id
         elif slug == "meeting_id":
             value = meeting_id
         elif slug == "workspace_id":
-            value = workspace_id
+            value = id_obj.get("workspace_id")
         elif slug == "title":
-            value = obj.get("title")  # if present
+            value = obj.get("title")
         elif slug == "status":
             value = status
         elif slug == "created_at":
@@ -278,7 +272,7 @@ def build_notion_properties(obj, notion_props, object_type):
         elif prop_type == "url":
             if isinstance(value, str) and value.startswith("http"):
                 properties[notion_name] = {"url": value}
-        elif prop_type == "people":
+        elif prop_type == "people" and slug == "created_by_actor":
             people = resolve_attio_people(obj, slug)
             if people:
                 properties[notion_name] = {"people": people}
@@ -287,16 +281,11 @@ def build_notion_properties(obj, notion_props, object_type):
 
 
 def sync_meetings():
-    """
-    Fetch all meetings and sync to Notion.
-    Attach call recording links and create/update pages.
-    """
     meetings = get_meetings()
     notion_props = get_notion_properties(DATABASES["calls"])
 
     for meeting in meetings:
         id_obj = meeting.get("id", {})
-        workspace_id = id_obj.get("workspace_id")
         meeting_id = id_obj.get("meeting_id")
 
         if not meeting_id:
@@ -317,8 +306,7 @@ def sync_meetings():
         current_hash = compute_object_hash(meeting, fields_to_track)
 
         # Check existing page
-        attio_id = meeting_id
-        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], attio_id)
+        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
         last_hash = None
         if existing_page:
             last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
@@ -352,6 +340,7 @@ def sync_meetings():
         }
     )
     print(f"[DEBUG] Updated last sync timestamp: {last_sync_time}")
+
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
