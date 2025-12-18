@@ -208,11 +208,8 @@ def build_notion_properties(obj, notion_props, object_type):
 
     id_obj = obj.get("id", {})
     meeting_id = id_obj.get("meeting_id")
-
-    # Top-level fields
     status = obj.get("status")
     web_url = obj.get("web_url")
-    created_by_actor = obj.get("created_by_actor")
     created_at = obj.get("created_at")
 
     for slug, notion_name in mapping.items():
@@ -222,20 +219,17 @@ def build_notion_properties(obj, notion_props, object_type):
             value = meeting_id
         elif slug == "meeting_id":
             value = meeting_id
-        elif slug == "workspace_id":
-            value = id_obj.get("workspace_id")
         elif slug == "title":
             value = obj.get("title")
         elif slug == "status":
             value = status
         elif slug == "created_at":
             value = created_at
-        elif slug == "created_by_actor":
-            value = created_by_actor
         elif slug == "call_recording_links":
             value = obj.get("call_recording_links", [])
-        elif "values" in obj and slug in obj["values"]:
-            value = extract_value(obj["values"], slug)
+
+        # Debugging line
+        print(f"[DEBUG] slug='{slug}' → notion_name='{notion_name}', value={value}")
 
         if value is None or notion_name not in notion_props:
             continue
@@ -269,10 +263,6 @@ def build_notion_properties(obj, notion_props, object_type):
         elif prop_type == "url":
             if isinstance(value, str) and value.startswith("http"):
                 properties[notion_name] = {"url": value}
-        elif prop_type == "people" and slug == "created_by_actor":
-            people = resolve_attio_people(obj, slug)
-            if people:
-                properties[notion_name] = {"people": people}
 
     return properties
 
@@ -286,7 +276,7 @@ def sync_meetings():
         meeting_id = id_obj.get("meeting_id")
 
         if not meeting_id:
-            print(f"Skipping meeting without meeting_id: {meeting}")
+            print(f"[DEBUG] Skipping meeting without meeting_id: {meeting}")
             continue
 
         # Fetch call recordings
@@ -295,8 +285,11 @@ def sync_meetings():
             if call_recordings:
                 meeting["call_recording_links"] = [cr.get("web_url") for cr in call_recordings if cr.get("web_url")]
         except Exception as e:
-            print(f"Could not fetch call recordings for {meeting_id}: {e}")
+            print(f"[DEBUG] Could not fetch call recordings for {meeting_id}: {e}")
             meeting["call_recording_links"] = []
+
+        print(f"[DEBUG] Meeting {meeting_id} call_recording_links: {meeting.get('call_recording_links')}")
+        print(f"[DEBUG] Meeting {meeting_id} status: {meeting.get('status')}")
 
         # Compute hash
         fields_to_track = FIELDS_TO_TRACK.get("calls", [])
@@ -312,7 +305,7 @@ def sync_meetings():
                 last_hash = last_hash_text[0]["text"]["content"]
 
         if last_hash == current_hash:
-            print(f"SKIP meeting {meeting_id}: no changes since last sync")
+            print(f"[DEBUG] SKIP meeting {meeting_id}: no changes since last sync")
             continue
 
         # Build properties
@@ -337,7 +330,6 @@ def sync_meetings():
         }
     )
     print(f"[DEBUG] Updated last sync timestamp: {last_sync_time}")
-
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
