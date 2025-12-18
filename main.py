@@ -54,7 +54,6 @@ FIELD_MAPPING = {
         "title": "Call Title",
         "call_recording_links": "Call Recording Links",
         "record_id": "Attio ID",
-        "workspace_id": "Workspace ID",
         "status": "Status",
         "created_at": "Created At"
     },
