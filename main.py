@@ -514,8 +514,8 @@ def main_continuous():
             #    sync_object(obj_type)
             #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
-                if obj_type in ["tasks", "deals", "campaigns"]:
-                    print("Skipping tasks, campaigns, and deals...")
+                if obj_type in ["tasks", "deals", "campaigns", "emails"]:
+                    print("Skipping tasks, campaigns, emails and deals...")
                     continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
