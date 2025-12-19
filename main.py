@@ -131,6 +131,7 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
+    
 def get_attio_attribute_option_map(object_type):
     """
     Returns:
@@ -450,6 +451,9 @@ def sync_object(object_type):
         if not record_id:
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
+
+        # --- Build properties ---
+        properties = build_notion_properties(obj, notion_props, object_type)
         
         # --- Check existing page ---
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
