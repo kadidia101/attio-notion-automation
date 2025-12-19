@@ -496,17 +496,14 @@ def get_all_meetings():
     response.raise_for_status()
     return response.json().get("data", [])
 
-def get_call_recording(meeting_id):
+def get_call_recordings(meeting_id):
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
     data = response.json().get("data", [])
     
-    if not data:
-        return None
-    
-    # For simplicity, just take the first call recording
-    return data[0].get("web_url")
+    # Return a list of web_url strings
+    return [rec.get("web_url") for rec in data if rec.get("web_url")]
 
 
 def build_notion_properties_for_meeting(meeting):
@@ -514,47 +511,75 @@ def build_notion_properties_for_meeting(meeting):
     Builds Notion properties for a meeting based on FIELD_MAPPING for 'calls'.
     Combines start and end into one date property 'Call Date'.
     Handles multiple participants as Notion people.
+    Includes all call recordings in a rich_text property.
     """
     mapping = FIELD_MAPPING.get("calls", {})
     properties = {}
 
-    # Call title
+    print(f"[DEBUG] Building Notion properties for meeting: {meeting.get('id', {}).get('meeting_id')}")
+
+    # -------------------
+    # Call Title
+    # -------------------
     if "title" in mapping:
-        properties[mapping["title"]] = {"title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]}
+        title_value = meeting.get("title", "No title")
+        print(f"[DEBUG] Call Title: {title_value}")
+        properties[mapping["title"]] = {"title": [{"text": {"content": title_value[:2000]}}]}
 
+    # -------------------
     # Attio ID
+    # -------------------
     if "meeting_id" in mapping:
-        properties[mapping["meeting_id"]] = {"rich_text": [{"text": {"content": meeting.get("id", {}).get("meeting_id")}}]}
+        attio_id = meeting.get("id", {}).get("meeting_id")
+        print(f"[DEBUG] Attio Meeting ID: {attio_id}")
+        properties[mapping["meeting_id"]] = {"rich_text": [{"text": {"content": attio_id}}]}
 
+    # -------------------
     # Call Date (combine start and end)
+    # -------------------
     if "start" in mapping:
         start_dt = meeting.get("start", {}).get("datetime")
         end_dt = meeting.get("end", {}).get("datetime")
+        print(f"[DEBUG] Call Start: {start_dt}, End: {end_dt}")
         if start_dt:
             date_obj = {"start": start_dt}
             if end_dt:
                 date_obj["end"] = end_dt
             properties[mapping["start"]] = {"date": date_obj}
 
+    # -------------------
     # Participants → Notion people
+    # -------------------
     if "participants" in mapping:
         participants = meeting.get("participants", [])
         people = []
+        print(f"[DEBUG] Participants raw data: {participants}")
         for p in participants:
             email = p.get("email_address")
             notion_user_id = get_notion_user_id_by_email(email)
+            print(f"[DEBUG] Participant email={email}, Notion user_id={notion_user_id}")
             if notion_user_id:
                 people.append({"id": notion_user_id})
         if people:
             properties[mapping["participants"]] = {"people": people}
 
-    # Call Link → URL
+    # -------------------
+    # Call Link → include all recordings
+    # -------------------
     if "call_recording_id" in mapping:
         meeting_id = meeting.get("id", {}).get("meeting_id")
-        call_url = get_call_recording(meeting_id)
-        if call_url:
-            properties[mapping["call_recording_id"]] = {"url": call_url}
+        print(f"[DEBUG] Fetching call recordings for meeting_id={meeting_id}")
+        try:
+            call_urls = get_call_recordings(meeting_id)  # returns list of web_urls
+            print(f"[DEBUG] Call recordings URLs: {call_urls}")
+            if call_urls:
+                # Combine multiple URLs into one rich_text block
+                combined_text = "\n".join(call_urls)
+                properties[mapping["call_recording_id"]] = {"rich_text": [{"text": {"content": combined_text[:2000]}}]}
+        except Exception as e:
+            print(f"[ERROR] Failed to fetch call recordings: {e}")
 
+    print(f"[DEBUG] Built properties: {properties}\n")
     return properties
 
 def find_notion_page_by_meeting_id(meeting_id):
