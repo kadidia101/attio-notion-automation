@@ -611,7 +611,7 @@ def sync_meetings(skip_objects=False):
             print(f"[SKIP] Meeting {meeting_id}")
             continue
 
-        recordings = get_call_recording(meeting_id)
+        recordings = get_call_recordings(meeting_id)
         recording = recordings[0] if recordings else None
 
         properties = build_notion_properties_for_meeting(meeting)
