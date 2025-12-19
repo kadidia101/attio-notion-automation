@@ -498,7 +498,8 @@ def get_all_meetings():
 
 def get_call_recording(meeting_id, call_recording_id): 
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings/{call_recording_id}" 
-    response = requests.get(url, headers=HEADERS_ATTIO) response.raise_for_status() 
+    response = requests.get(url, headers=HEADERS_ATTIO) 
+    response.raise_for_status() 
     return response.json().get("data")
     
 def get_call_recordings_for_meeting(meeting_id):
