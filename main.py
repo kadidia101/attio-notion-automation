@@ -257,32 +257,43 @@ def sync_object(object_type):
             print(f"[WARNING] Missing record_id: {obj}")
             continue
 
-        print(f"[DEBUG] Syncing {object_type} record_id={record_id}")
+        print(f"\n[DEBUG] Syncing {object_type} record_id={record_id}")
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
+        properties = build_notion_properties(obj, notion_props, object_type)
 
-        # --- Skip update if hash is same ---
-        current_hash = compute_object_hash(obj, FIELDS_TO_TRACK.get(object_type, []))
+        # --- Compute Attio Hash ---
+        fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
+        current_hash = compute_object_hash(obj, fields_to_track)
+        print(f"[DEBUG] Computed Attio Hash: {current_hash}")
+
         existing_hash = None
         if existing_page and "Attio Hash" in existing_page["properties"]:
             rich_text = existing_page["properties"]["Attio Hash"].get("rich_text", [])
             if rich_text:
                 existing_hash = rich_text[0].get("text", {}).get("content")
+        print(f"[DEBUG] Existing Attio Hash: {existing_hash}")
+
+        # Skip update if nothing changed
         if existing_hash == current_hash:
             print(f"[INFO] {object_type} {record_id} unchanged, skipping update.")
             continue
 
-        properties = build_notion_properties(obj, notion_props, object_type)
+        # Add/update hash in properties
+        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
 
         # --- Special handling for calls ---
         if object_type == "calls":
+            # Combine start/end
             start_dt = obj.get("start", {}).get("datetime")
             end_dt = obj.get("end", {}).get("datetime")
             if start_dt:
                 properties["Call Date"] = {"date": {"start": start_dt}}
                 if end_dt:
                     properties["Call Date"]["date"]["end"] = end_dt
+            print(f"[DEBUG] Call Date set: {properties.get('Call Date')}")
 
+            # Participants
             people = []
             for p in obj.get("participants", []):
                 email = p.get("email_address")
@@ -291,18 +302,24 @@ def sync_object(object_type):
                     people.append({"id": notion_id})
             if people:
                 properties["Participants"] = {"people": people}
+            print(f"[DEBUG] Participants set: {properties.get('Participants')}")
 
+            # Call recordings
             recordings = get_call_recordings(record_id)
+            print(f"[DEBUG] Raw call recordings: {recordings}")
             if recordings and "Call Recording Links" in notion_props:
-                properties["Call Recording Links"] = {"url": recordings[0]}
-                print(f"[DEBUG] Call Recording Link set as URL: {recordings[0]}")
+                if notion_props["Call Recording Links"] == "url":
+                    properties["Call Recording Links"] = {"url": recordings[0]}
+                    print(f"[DEBUG] Call Recording Link set as URL: {recordings[0]}")
 
         # --- Create or update ---
         try:
             if existing_page:
+                print(f"[DEBUG] Updating existing Notion page: {existing_page['id']}")
                 update_notion_page(existing_page["id"], properties)
                 print(f"[INFO] Updated {object_type} {record_id}")
             else:
+                print(f"[DEBUG] Creating new Notion page for {record_id}")
                 create_notion_item(DATABASES[object_type], properties)
                 print(f"[INFO] Created {object_type} {record_id}")
         except Exception as e:
