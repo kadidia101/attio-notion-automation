@@ -496,30 +496,19 @@ def get_attio_call_recordings(meeting_id):
     response.raise_for_status()
     return response.json().get("data", [])
 
-def build_notion_properties_for_meeting(meeting, recording=None, notion_props=None):
+def build_notion_meeting_properties(meeting, recording=None):
     """
-    Build Notion properties specifically for meetings + call recordings.
-    `recording` is optional, used to add recording URL, call_recording_id.
+    Build Notion properties for a meeting object, including call recording info.
     """
-    if notion_props is None:
-        notion_props = get_notion_properties(DATABASES["calls"])
-
     properties = {}
-    # Meeting info
+
+    # --- Meeting info ---
     properties["Call Title"] = {"title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]}
     properties["Meeting ID"] = {"rich_text": [{"text": {"content": meeting.get("id", {}).get("meeting_id")}}]}
     properties["Workspace ID"] = {"rich_text": [{"text": {"content": meeting.get("id", {}).get("workspace_id")}}]}
     properties["Created At"] = {"date": {"start": meeting.get("created_at")}}
-    
-    # Created by
-    creator_id = meeting.get("created_by_actor", {}).get("id")
-    if creator_id:
-        email = get_attio_workspace_member_email(creator_id)
-        notion_user_id = get_notion_user_id_by_email(email)
-        if notion_user_id:
-            properties["Created By"] = {"people": [{"id": notion_user_id}]}
 
-    # Participants
+    # --- Participants ---
     participants = meeting.get("participants", [])
     people = []
     for p in participants:
@@ -530,11 +519,22 @@ def build_notion_properties_for_meeting(meeting, recording=None, notion_props=No
     if people:
         properties["Participants"] = {"people": people}
 
-    # Call recording info
+    # --- Call date ---
+    start_dt = meeting.get("start", {}).get("datetime")
+    end_dt = meeting.get("end", {}).get("datetime")
+    if start_dt:
+        properties["Call Date"] = {"date": {"start": start_dt}}
+        if end_dt:
+            properties["Call Date"]["date"]["end"] = end_dt
+
+    # --- Call recording info ---
     if recording:
         properties["Call ID"] = {"rich_text": [{"text": {"content": recording.get("id", {}).get("call_recording_id")}}]}
         properties["Status"] = {"select": {"name": recording.get("status")}}
         properties["URL"] = {"url": recording.get("web_url")}
+
+    return properties
+
 
     # --- Combine start and end into one date property ---
     start_dt = meeting_obj.get("start", {}).get("datetime")
