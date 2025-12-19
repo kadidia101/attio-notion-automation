@@ -108,37 +108,25 @@ def get_attio_objects(object_type, limit=50):
         response.raise_for_status()
         return response.json().get("data", [])
 
-    elif object_type == "calls" and record_id:
-        rec_url = f"https://api.attio.com/v2/meetings/{record_id}/call_recordings"
-        try:
-            rec_resp = requests.get(rec_url, headers=HEADERS_ATTIO, timeout=15)
-            rec_resp.raise_for_status()
-            recordings = rec_resp.json().get("data", [])
-            # Extract URLs
-            obj["call_recordings"] = [r.get("web_url") for r in recordings if r.get("web_url")]
-            print(f"[DEBUG] Found {len(obj['call_recordings'])} recordings for meeting {record_id}")
-        except Exception as e:
-            print(f"[ERROR] Failed to fetch recordings for meeting {record_id}: {e}")
-            obj["call_recordings"] = []
+    elif object_type == "calls":
+        url = f"https://api.attio.com/v2/meetings?limit={limit}"
+        response = requests.get(url, headers=HEADERS_ATTIO, timeout=15)
+        response.raise_for_status()
+        return response.json().get("data", [])
 
     else:
-        # generic object query
         url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
         payload = {"limit": limit, "offset": 0}
         all_records = []
-
         while True:
             response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
             response.raise_for_status()
             data = response.json().get("data", [])
             all_records.extend(data)
-
             if len(data) < limit:
                 break
             payload["offset"] += limit
-
         return all_records
-
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
