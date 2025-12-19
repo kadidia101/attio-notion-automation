@@ -52,11 +52,8 @@ FIELD_MAPPING = {
     "calls": {
         "title": "Call Title",
         "call_recording_id": "Call ID",
-        "meeting_id": "Meeting ID",
-        "workspace_id": "Workspace ID",
-        "status": "Status",
-        "created_by_actor": "Created By",
-        "created_at": "Created At",
+        "meeting_id": "Attio ID",
+        "start": "Call Date",
         "web_url": "URL"
     },
     "campaigns": {
@@ -538,6 +535,15 @@ def build_notion_properties_for_meeting(meeting, recording=None, notion_props=No
         properties["Call ID"] = {"rich_text": [{"text": {"content": recording.get("id", {}).get("call_recording_id")}}]}
         properties["Status"] = {"select": {"name": recording.get("status")}}
         properties["URL"] = {"url": recording.get("web_url")}
+
+    # --- Combine start and end into one date property ---
+    start_dt = meeting_obj.get("start", {}).get("datetime")
+    end_dt = meeting_obj.get("end", {}).get("datetime")
+
+    if start_dt:
+        properties["Call Date"] = {"date": {"start": start_dt}}
+        if end_dt:
+            properties["Call Date"]["date"]["end"] = end_dt
 
     return properties
 
