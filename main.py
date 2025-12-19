@@ -515,53 +515,58 @@ def build_notion_properties_for_meeting(meeting):
     Builds Notion properties for a meeting based on FIELD_MAPPING for 'calls'.
     Combines start and end into one date property 'Call Date'.
     Handles multiple participants as Notion people.
-    Uses URL for Call Link, taking just the first recording.
+    Uses the meeting URL as the Call Link.
     """
-    print(f"[DEBUG] Building Notion properties for meeting: {meeting.get('id', {}).get('meeting_id')}")
+    mapping = FIELD_MAPPING.get("calls", {})
     properties = {}
 
     # --- Call Title ---
-    title = meeting.get("title", "No title")
-    print(f"[DEBUG] Call Title: {title}")
-    properties["Call Title"] = {"title": [{"text": {"content": title[:2000]}}]}
+    if "title" in mapping:
+        title = meeting.get("title", "No title")[:2000]
+        print(f"[DEBUG] Call Title: {title}")
+        properties[mapping["title"]] = {"title": [{"text": {"content": title}}]}
 
-    # --- Attio ID ---
-    attio_id = meeting.get("id", {}).get("meeting_id")
-    print(f"[DEBUG] Attio Meeting ID: {attio_id}")
-    properties["Attio ID"] = {"rich_text": [{"text": {"content": attio_id}}]}
+    # --- Attio Meeting ID ---
+    if "meeting_id" in mapping:
+        meeting_id = meeting.get("id", {}).get("meeting_id")
+        print(f"[DEBUG] Attio Meeting ID: {meeting_id}")
+        properties[mapping["meeting_id"]] = {"rich_text": [{"text": {"content": meeting_id}}]}
 
     # --- Call Date (combine start and end) ---
-    start_dt = meeting.get("start", {}).get("datetime")
-    end_dt = meeting.get("end", {}).get("datetime")
-    print(f"[DEBUG] Call Start: {start_dt}, End: {end_dt}")
-    if start_dt:
-        date_obj = {"start": start_dt}
-        if end_dt:
-            date_obj["end"] = end_dt
-        properties["Call Date"] = {"date": date_obj}
+    if "start" in mapping:
+        start_dt = meeting.get("start", {}).get("datetime")
+        end_dt = meeting.get("end", {}).get("datetime")
+        print(f"[DEBUG] Call Start: {start_dt}, End: {end_dt}")
+        if start_dt:
+            date_obj = {"start": start_dt}
+            if end_dt:
+                date_obj["end"] = end_dt
+            properties[mapping["start"]] = {"date": date_obj}
 
-    # --- Participants ---
-    participants = meeting.get("participants", [])
-    print(f"[DEBUG] Participants raw data: {participants}")
-    people = []
-    for p in participants:
-        email = p.get("email_address")
-        notion_user_id = get_notion_user_id_by_email(email)
-        print(f"[DEBUG] Participant email={email}, Notion user_id={notion_user_id}")
-        if notion_user_id:
-            people.append({"id": notion_user_id})
-    if people:
-        properties["Participants"] = {"people": people}
+    # --- Participants → Notion people ---
+    if "participants" in mapping:
+        participants = meeting.get("participants", [])
+        print(f"[DEBUG] Participants raw data: {participants}")
+        people = []
+        for p in participants:
+            email = p.get("email_address")
+            notion_user_id = get_notion_user_id_by_email(email)
+            print(f"[DEBUG] Participant email={email}, Notion user_id={notion_user_id}")
+            if notion_user_id:
+                people.append({"id": notion_user_id})
+        if people:
+            properties[mapping["participants"]] = {"people": people}
 
-    # --- Call Link (URL, first recording) ---
-    meeting_id = meeting.get("id", {}).get("meeting_id")
-    call_urls = get_call_recordings(meeting_id)  # returns list of URLs
-    print(f"[DEBUG] Found call recording URLs: {call_urls}")
-    if call_urls:
-        properties["Call Link"] = {"url": call_urls[0]}
+    # --- Call Link → use meeting URL as fallback ---
+    if "call_recording_id" in mapping:
+        web_url = meeting.get("web_url")
+        print(f"[DEBUG] Meeting URL for Call Link: {web_url}")
+        if web_url:
+            properties[mapping["call_recording_id"]] = {"url": web_url}
 
     print(f"[DEBUG] Built properties: {properties}")
     return properties
+
 
 def find_notion_page_by_meeting_id(meeting_id):
     """Search Notion page by meeting_id (or call_recording_id if needed)."""
