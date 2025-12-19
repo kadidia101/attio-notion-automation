@@ -314,7 +314,7 @@ def sync_meetings():
 
         # Use your create/update logic
         try:
-            existing_page = find_notion_page_by_attio_id(record_id)  # implement this lookup
+            existing_page = existing_page = find_notion_page_by_attio_id(DATABASES["calls"], record_id)  # implement this lookup
             if existing_page:
                 update_notion_page(existing_page["id"], properties)
                 print(f"Updated meeting: {meeting_id}")
