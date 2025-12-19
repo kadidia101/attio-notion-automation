@@ -205,10 +205,6 @@ def extract_value(values, slug):
     return entry.get("value")
 
 def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
-    """
-    Build Notion properties from a meeting object.
-    Handles title, web_url, status, record_id, participants, start/end dates.
-    """
     properties = {}
     
     mapping = FIELD_MAPPING.get(object_type, {})
@@ -216,7 +212,6 @@ def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
     for slug, notion_name in mapping.items():
         value = None
 
-        # Extract the correct field from the meeting object
         if slug == "title":
             value = meeting_obj.get("title")
         elif slug == "status":
@@ -224,33 +219,30 @@ def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
         elif slug == "record_id":
             value = meeting_obj.get("id", {}).get("meeting_id")
         elif slug == "web_url":
-            value = meeting_obj.get("web_url")
+            value = meeting_obj.get("call_recording_links")  # <--- from call recordings
         elif slug == "participants":
             value = meeting_obj.get("participants", [])
         elif slug == "start":
-            value = meeting_obj.get("start", {}).get("datetime")
+            value = meeting_obj.get("start")
         elif slug == "end":
-            value = meeting_obj.get("end", {}).get("datetime")
+            value = meeting_obj.get("end")
 
         print(f"[DEBUG] slug='{slug}' → notion_name='{notion_name}', value={value}")
 
-        if value is None or notion_name not in notion_props:
+        if notion_name not in notion_props:
             continue
 
         prop_type = notion_props[notion_name]
 
-        # --- Mapping to Notion property types ---
         if prop_type == "title":
-            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]} if value else {"title": []}
         elif prop_type == "rich_text":
-            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
-        elif prop_type == "multi_select" or prop_type == "url":
-            # For web_url and participants
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]} if value else {"rich_text": []}
+        elif prop_type in ["multi_select", "url"]:
             if slug == "web_url":
-                links = [value] if isinstance(value, str) else value
+                links = value if isinstance(value, list) else [value] if value else []
                 rich_text_entries = [{"text": {"content": link}} for link in links if link]
-                if rich_text_entries:
-                    properties[notion_name] = {"rich_text": rich_text_entries}
+                properties[notion_name] = {"rich_text": rich_text_entries} if rich_text_entries else {"rich_text": []}
             elif slug == "participants":
                 people = []
                 for p in value:
@@ -261,10 +253,9 @@ def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
                 if people:
                     properties[notion_name] = {"people": people}
         elif prop_type == "date":
-            # Always provide at least None
             date_value = {"start": str(value)} if value else None
             properties[notion_name] = {"date": date_value} if date_value else {"date": None}
-        elif prop_type == "select":
+        elif prop_type == "select" and value:
             properties[notion_name] = {"select": {"name": str(value)}}
         elif prop_type == "number":
             try:
@@ -276,9 +267,6 @@ def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
 
 
 def sync_meetings():
-    """
-    Sync all meetings and their calls to Notion.
-    """
     meetings = get_meetings()
     notion_props = get_notion_properties(DATABASES["calls"])
 
@@ -287,35 +275,41 @@ def sync_meetings():
         if not meeting_id:
             continue
 
-        # Fetch call recordings for this meeting
         try:
+            # fetch all call recordings for this meeting
             calls_data = get_call_recordings(meeting_id)
         except Exception as e:
             print(f"[ERROR] Could not fetch calls for meeting {meeting_id}: {e}")
             calls_data = []
 
-        # Attach call links and status to the meeting object for Notion mapping
         if calls_data:
+            # pull web_url and status from call recordings
             call_links = [c.get("web_url") for c in calls_data if c.get("web_url")]
             statuses = [c.get("status") for c in calls_data if c.get("status")]
-            meeting["web_url"] = call_links if call_links else None
+            meeting["call_recording_links"] = call_links if call_links else None
             meeting["status"] = statuses[0] if statuses else None
         else:
-            meeting["web_url"] = None
+            meeting["call_recording_links"] = None
             meeting["status"] = None
+
+        # Keep start/end fields for Notion
+        meeting["start"] = meeting.get("start", {}).get("datetime")
+        meeting["end"] = meeting.get("end", {}).get("datetime")
 
         properties = build_notion_properties(meeting, notion_props, "calls")
         properties["Attio Hash"] = {"rich_text": [{"text": {"content": compute_object_hash(meeting, FIELDS_TO_TRACK.get("calls", []))}}]}
 
-        # Check if page exists
         existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
 
-        if existing_page:
-            update_notion_page(existing_page["id"], properties)
-            print(f"Updated meeting: {meeting_id}")
-        else:
-            create_notion_item(DATABASES["calls"], properties)
-            print(f"Created meeting: {meeting_id}")
+        try:
+            if existing_page:
+                update_notion_page(existing_page["id"], properties)
+                print(f"Updated meeting: {meeting_id}")
+            else:
+                create_notion_item(DATABASES["calls"], properties)
+                print(f"Created meeting: {meeting_id}")
+        except Exception as e:
+            print(f"[ERROR] Updating/creating meeting {meeting_id}: {e}")
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
