@@ -273,40 +273,56 @@ def build_notion_properties(meeting):
 
 
 def sync_meetings():
-    """
-    Sync meetings from Attio to Notion
-    """
-    meetings_data = get_meetings()  # Returns list of meetings
+    meetings_data = get_meetings()  # list of meetings
+
     for m in meetings_data:
         meeting_id = m["id"]["meeting_id"]
-        record_id = meeting_id  # Use meeting_id as unique record_id
+        record_id = meeting_id
         title = m.get("title", "No Title")
         start = m.get("start", {}).get("datetime")
         end = m.get("end", {}).get("datetime")
         participants = m.get("participants", [])
 
-        # Fetch call recordings for this meeting
-        calls_data = get_call_recordings(meeting_id)  # Returns list of call recordings
+        # fetch call recordings for this meeting
+        calls_data = get_call_recordings(meeting_id)  # list of call recordings
         web_urls = [c.get("web_url") for c in calls_data if c.get("web_url")]
         status = calls_data[0]["status"] if calls_data else "unknown"
 
-        meeting_obj = {
-            "title": title,
-            "start": start,
-            "end": end,
-            "participants": participants,
-            "record_id": record_id,
-            "status": status,
-            "web_url": web_urls
-        }
+        # build Notion properties inline
+        properties = {}
 
-        properties = build_notion_properties(meeting_obj)
+        properties["Call Title"] = {"title": [{"text": {"content": title}}]}
+        properties["Start"] = {"date": {"start": start} if start else None}
+        properties["End"] = {"date": {"start": end} if end else None}
 
+        # Participants as rich_text
+        participants_rich = [{"text": {"content": p.get("email_address")}} for p in participants if p.get("email_address")]
+        properties["Participants"] = {"rich_text": participants_rich}
+
+        # Web URLs as rich_text
+        web_urls_rich = [{"text": {"content": url}} for url in web_urls]
+        properties["Call Recording Links"] = {"rich_text": web_urls_rich}
+
+        # Status
+        properties["Status"] = {"rich_text": [{"text": {"content": status}}]}
+
+        # Attio ID
+        properties["Attio ID"] = {"rich_text": [{"text": {"content": record_id}}]}
+
+        # Debug print
+        print(f"[DEBUG] Meeting {record_id} properties: {properties}")
+
+        # Use your create/update logic
         try:
-            create_or_update_notion_page(record_id, properties)
-            print(f"Updated meeting: {record_id}")
+            existing_page = find_notion_page_by_attio_id(record_id)  # implement this lookup
+            if existing_page:
+                update_notion_page(existing_page["id"], properties)
+                print(f"Updated meeting: {meeting_id}")
+            else:
+                create_notion_item(DATABASES["calls"], properties)
+                print(f"Created meeting: {meeting_id}")
         except Exception as e:
-            print(f"Error updating meeting {record_id}: {e}")
+            print(f"Error updating/creating meeting {meeting_id}: {e}")
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
