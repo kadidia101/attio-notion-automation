@@ -280,7 +280,7 @@ def build_notion_properties(obj, notion_props, object_type):
 def sync_meetings():
     """
     Sync all meetings from Attio to Notion.
-    Sets Call Recording Links, Status, Call Title, Attio ID, and Created At.
+    Includes call recording links and status.
     """
     meetings = get_meetings(limit=50)
     notion_props = get_notion_properties(DATABASES["calls"])
@@ -292,26 +292,37 @@ def sync_meetings():
             print(f"[DEBUG] Skipping meeting: missing meeting_id in {id_obj}")
             continue
 
-        # Set record_id for deduplication
+        # Deduplication
         meeting["record_id"] = meeting_id
 
-        # Top-level fields
-        meeting["status"] = meeting.get("status")
-        meeting["web_url"] = meeting.get("web_url")
+        # Top-level meeting fields
         meeting["title"] = meeting.get("title")
         meeting["created_at"] = meeting.get("created_at")
 
-        print(f"[DEBUG] Meeting {meeting_id} call_recording_links: {meeting.get('web_url')}")
+        # --- Fetch call recordings ---
+        try:
+            call_recordings = get_call_recordings(meeting_id)
+        except Exception as e:
+            print(f"[ERROR] Failed to get call recordings for {meeting_id}: {e}")
+            call_recordings = []
+
+        # Build call_recording_links list
+        meeting["call_recording_links"] = [cr.get("web_url") for cr in call_recordings if cr.get("web_url")]
+
+        # Determine status from call recordings (take first one or 'unknown')
+        meeting["status"] = call_recordings[0]["status"] if call_recordings else "unknown"
+
+        print(f"[DEBUG] Meeting {meeting_id} call_recording_links: {meeting.get('call_recording_links')}")
         print(f"[DEBUG] Meeting {meeting_id} status: {meeting.get('status')}")
         print(f"[DEBUG] Meeting {meeting_id} title: {meeting.get('title')}")
         print(f"[DEBUG] Meeting {meeting_id} created_at: {meeting.get('created_at')}")
         print(f"[DEBUG] Meeting {meeting_id} record_id: {meeting.get('record_id')}")
 
-        # Compute hash
+        # --- Compute hash ---
         fields_to_track = FIELDS_TO_TRACK.get("calls", [])
         current_hash = compute_object_hash(meeting, fields_to_track)
 
-        # Check for existing page
+        # --- Check for existing page ---
         existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
         last_hash = None
         if existing_page:
@@ -324,11 +335,11 @@ def sync_meetings():
             print(f"[DEBUG] SKIP meeting {meeting_id}: no changes since last sync")
             continue
 
-        # Build Notion properties
+        # --- Build Notion properties ---
         properties = build_notion_properties(meeting, notion_props, "calls")
         properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
 
-        # Update or create page
+        # --- Update or create page ---
         if existing_page:
             update_notion_page(existing_page["id"], properties)
             print(f"Updated meeting: {meeting_id}")
