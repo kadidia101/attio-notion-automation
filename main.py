@@ -78,6 +78,17 @@ FIELD_MAPPING = {
 }
 
 # =========================
+# Fields to track for hash
+# =========================
+FIELDS_TO_TRACK = {
+    "calls": ["title", "start", "end", "participants", "web_url"],
+    "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id"],
+    "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
+    "emails": ["email_name", "web_url", "record_id", "created_by"],
+    "campaigns": ["role", "status", "start_date", "end_date", "web_url", "record_id"]
+}
+
+# =========================
 # Headers
 # =========================
 HEADERS = {
@@ -93,6 +104,10 @@ HEADERS_ATTIO = {
 # =========================
 # Helper functions
 # =========================
+def compute_object_hash(obj, fields_to_track):
+    relevant_data = {k: obj.get(k) for k in fields_to_track}
+    serialized = json.dumps(relevant_data, sort_keys=True)
+    return hashlib.md5(serialized.encode()).hexdigest()
 
 def get_attio_objects(object_type, limit=50):
     if object_type == "tasks":
@@ -129,32 +144,19 @@ def get_notion_properties(database_id):
     return {k: v["type"] for k, v in data["properties"].items()}
 
 def get_call_recordings(meeting_id):
-    """
-    Fetch all call recordings URLs for a meeting from Attio.
-    Returns a list of strings (URLs).
-    """
     recordings = []
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
-    
     while url:
         response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
         data = response.json()
-
         for r in data.get("data", []):
             web_url = r.get("web_url")
             if web_url:
                 recordings.append(web_url)
-
-        # Handle pagination
         next_cursor = data.get("pagination", {}).get("next_cursor")
-        if next_cursor:
-            url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings?cursor={next_cursor}"
-        else:
-            url = None
-
+        url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings?cursor={next_cursor}" if next_cursor else None
     return recordings
-
 
 def get_notion_user_id_by_email(email):
     if not email:
@@ -167,44 +169,6 @@ def get_notion_user_id_by_email(email):
         if person and person.get("email") == email:
             return user["id"]
     return None
-
-def build_notion_properties(obj, notion_props, object_type):
-    properties = {}
-    mapping = FIELD_MAPPING.get(object_type, {})
-
-    for slug, notion_name in mapping.items():
-        # Skip if Notion does not have this property
-        if notion_name not in notion_props:
-            continue
-
-        value = obj.get(slug) or obj.get("values", {}).get(slug)
-        if not value:
-            continue
-
-        prop_type = notion_props[notion_name]
-
-        if prop_type == "title":
-            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
-        elif prop_type == "rich_text":
-            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
-        elif prop_type == "select":
-            if slug == "is_completed":
-                value = "Completed" if value else "Not Completed"
-            properties[notion_name] = {"select": {"name": str(value)}}
-        elif prop_type == "multi_select":
-            options = [v if isinstance(v, str) else str(v.get("title", v)) for v in value] if isinstance(value, list) else [str(value)]
-            properties[notion_name] = {"multi_select": [{"name": str(o)} for o in options]}
-        elif prop_type == "date":
-            properties[notion_name] = {"date": {"start": str(value)}}
-        elif prop_type == "url" and str(value).startswith("http"):
-            properties[notion_name] = {"url": str(value)}
-        elif prop_type == "number":
-            try:
-                properties[notion_name] = {"number": float(value)}
-            except:
-                continue
-
-    return properties
 
 def create_notion_item(database_id, properties):
     url = "https://api.notion.com/v1/pages"
@@ -239,6 +203,47 @@ def get_attio_workspace_member_email(member_id):
         return None
     return response.json().get("data", {}).get("email_address")
 
+def build_notion_properties(obj, notion_props, object_type):
+    properties = {}
+    mapping = FIELD_MAPPING.get(object_type, {})
+
+    for slug, notion_name in mapping.items():
+        if notion_name not in notion_props:
+            continue
+        value = obj.get(slug) or obj.get("values", {}).get(slug)
+        if not value:
+            continue
+        prop_type = notion_props[notion_name]
+
+        if prop_type == "title":
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
+        elif prop_type == "rich_text":
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)[:2000]}}]}
+        elif prop_type == "select":
+            if slug == "is_completed":
+                value = "Completed" if value else "Not Completed"
+            properties[notion_name] = {"select": {"name": str(value)}}
+        elif prop_type == "multi_select":
+            options = [v if isinstance(v, str) else str(v.get("title", v)) for v in value] if isinstance(value, list) else [str(value)]
+            properties[notion_name] = {"multi_select": [{"name": str(o)} for o in options]}
+        elif prop_type == "date":
+            properties[notion_name] = {"date": {"start": str(value)}}
+        elif prop_type == "url" and str(value).startswith("http"):
+            properties[notion_name] = {"url": str(value)}
+        elif prop_type == "number":
+            try:
+                properties[notion_name] = {"number": float(value)}
+            except:
+                continue
+
+    # --- Compute hash ---
+    fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
+    if fields_to_track and "Sync Hash" in notion_props:
+        obj_hash = compute_object_hash(obj, fields_to_track)
+        properties["Sync Hash"] = {"rich_text": [{"text": {"content": obj_hash}}]}
+
+    return properties
+
 # =========================
 # Core sync function
 # =========================
@@ -255,11 +260,22 @@ def sync_object(object_type):
         print(f"[DEBUG] Syncing {object_type} record_id={record_id}")
 
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
+
+        # --- Skip update if hash is same ---
+        current_hash = compute_object_hash(obj, FIELDS_TO_TRACK.get(object_type, []))
+        existing_hash = None
+        if existing_page and "Sync Hash" in existing_page["properties"]:
+            rich_text = existing_page["properties"]["Sync Hash"].get("rich_text", [])
+            if rich_text:
+                existing_hash = rich_text[0].get("text", {}).get("content")
+        if existing_hash == current_hash:
+            print(f"[INFO] {object_type} {record_id} unchanged, skipping update.")
+            continue
+
         properties = build_notion_properties(obj, notion_props, object_type)
 
         # --- Special handling for calls ---
         if object_type == "calls":
-            # Combine start/end
             start_dt = obj.get("start", {}).get("datetime")
             end_dt = obj.get("end", {}).get("datetime")
             if start_dt:
@@ -267,7 +283,6 @@ def sync_object(object_type):
                 if end_dt:
                     properties["Call Date"]["date"]["end"] = end_dt
 
-            # Participants
             people = []
             for p in obj.get("participants", []):
                 email = p.get("email_address")
@@ -277,13 +292,10 @@ def sync_object(object_type):
             if people:
                 properties["Participants"] = {"people": people}
 
-            # Call recordings
             recordings = get_call_recordings(record_id)
             if recordings and "Call Recording Links" in notion_props:
-                properties["Call Recording Links"] = {
-                    "rich_text": [{"text": {"content": "\n".join(recordings)}}]
-                }
-                print(f"[DEBUG] Call Recording Links set: {properties['Call Recording Links']}")
+                properties["Call Recording Links"] = {"url": recordings[0]}
+                print(f"[DEBUG] Call Recording Link set as URL: {recordings[0]}")
 
         # --- Create or update ---
         try:
