@@ -51,7 +51,7 @@ FIELD_MAPPING = {
     },
     "calls": {
         "title": "Call Title",
-        "call_recording_id": "Call Link",
+        "web_url": "Call Link",
         "meeting_id": "Attio ID",
         "start": "Call Date",
         "participants": "Participants"
