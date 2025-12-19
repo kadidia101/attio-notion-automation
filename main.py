@@ -577,7 +577,7 @@ def sync_meetings():
         recordings = get_attio_call_recordings(meeting_id)
         if not recordings:
             # No recordings, still create a page with meeting info
-            properties = build_notion_properties_for_meeting(meeting, notion_props=notion_props)
+            properties = build_notion_properties_for_meeting(meeting)
             existing_page = find_notion_page_by_meeting_id(meeting_id)
             if existing_page:
                 update_notion_page(existing_page["id"], properties)
@@ -587,7 +587,7 @@ def sync_meetings():
                 print(f"Created meeting (no recordings): {meeting_id}")
         else:
             for rec in recordings:
-                properties = build_notion_properties_for_meeting(meeting, recording=rec, notion_props=notion_props)
+                properties = build_notion_properties_for_meeting(meeting, recording=rec)
                 page_id = rec.get("id", {}).get("call_recording_id")
                 existing_page = find_notion_page_by_meeting_id(meeting_id)
                 if existing_page:
