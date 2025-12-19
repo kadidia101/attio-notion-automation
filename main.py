@@ -261,11 +261,9 @@ def build_notion_properties(meeting_obj, notion_props, object_type="calls"):
                 if people:
                     properties[notion_name] = {"people": people}
         elif prop_type == "date":
-            if slug == "start" and "End" in mapping.values():
-                # Handle start/end as separate date properties
-                properties[notion_name] = {"date": {"start": str(value)}}
-            elif slug == "end":
-                properties[notion_name] = {"date": {"end": str(value)}}
+            # Always provide at least None
+            date_value = {"start": str(value)} if value else None
+            properties[notion_name] = {"date": date_value} if date_value else {"date": None}
         elif prop_type == "select":
             properties[notion_name] = {"select": {"name": str(value)}}
         elif prop_type == "number":
