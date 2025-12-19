@@ -53,7 +53,7 @@ FIELD_MAPPING = {
     "calls": {
         "title": "Call Title",
         "record_id": "Attio ID",
-        "start": "Start",
+        "start": "Time",
         "end": "End",
         "participants": "Participants",
         "web_url": "Call Recording Links"
@@ -161,6 +161,7 @@ def get_notion_properties(database_id):
     response.raise_for_status()
     data = response.json()
     return {k: v["type"] for k, v in data["properties"].items()}
+    
 def get_attio_attribute_option_map(object_type):
     """
     Returns:
@@ -189,6 +190,7 @@ def get_attio_attribute_option_map(object_type):
             }
 
     return option_map
+    
 def extract_value(values, slug):
     entries = values.get(slug, [])
     if not entries:
@@ -374,9 +376,24 @@ def build_notion_properties(obj, notion_props, object_type):
             else:
                 print(f"[DEBUG] No valid Notion users found for slug='{slug}'")
 
-    if object_type == "calls" and "call_recordings" in obj:
+    if object_type == "calls":
+        print(f"[DEBUG] Processing call-specific fields for meeting: {obj.get('id')}")
+
+        # Combine start and end datetime into one Notion date property
+        start = obj.get("start", {}).get("datetime")
+        end = obj.get("end", {}).get("datetime")
+        if start:
+            date_value = {"start": start}
+            if end:
+                date_value["end"] = end
+            if "Call Time" in notion_props:
+                properties["Call Time"] = {"date": date_value}
+                print(f"[DEBUG] Added combined Call Time: {date_value}")
+
+        # Add call recordings
         urls = obj.get("call_recordings", [])
         if urls and "Call Recording Links" in notion_props:
+            print(f"[DEBUG] Adding {len(urls)} call recordings to Notion")
             properties["Call Recording Links"] = {
                 "rich_text": [{"text": {"content": "\n".join(urls)}}]
             }
