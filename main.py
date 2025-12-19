@@ -238,9 +238,9 @@ def build_notion_properties(obj, notion_props, object_type):
 
     # --- Compute hash ---
     fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
-    if fields_to_track and "Sync Hash" in notion_props:
+    if fields_to_track and "Attio Hash" in notion_props:
         obj_hash = compute_object_hash(obj, fields_to_track)
-        properties["Sync Hash"] = {"rich_text": [{"text": {"content": obj_hash}}]}
+        properties["Attio Hash"] = {"rich_text": [{"text": {"content": obj_hash}}]}
 
     return properties
 
@@ -264,8 +264,8 @@ def sync_object(object_type):
         # --- Skip update if hash is same ---
         current_hash = compute_object_hash(obj, FIELDS_TO_TRACK.get(object_type, []))
         existing_hash = None
-        if existing_page and "Sync Hash" in existing_page["properties"]:
-            rich_text = existing_page["properties"]["Sync Hash"].get("rich_text", [])
+        if existing_page and "Attio Hash" in existing_page["properties"]:
+            rich_text = existing_page["properties"]["Attio Hash"].get("rich_text", [])
             if rich_text:
                 existing_hash = rich_text[0].get("text", {}).get("content")
         if existing_hash == current_hash:
