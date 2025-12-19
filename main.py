@@ -450,6 +450,8 @@ def sync_object(object_type):
         id_obj = obj.get("id", {})
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
+        elif object_type == "calls":
+            record_id = id_obj.get("call_id") if isinstance(id_obj, dict) else str(id_obj)
         else:
             record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
@@ -514,8 +516,8 @@ def main_continuous():
             #    sync_object(obj_type)
             #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
-                if obj_type in ["tasks", "deals", "campaigns"]:
-                    print("Skipping tasks and deals and campaigns...")
+                if obj_type in ["tasks", "deals", "campaigns", "calls"]:
+                    print("Skipping...")
                     continue
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
