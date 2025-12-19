@@ -614,16 +614,16 @@ def sync_meetings(skip_objects=False):
 # =========================
 # Continuous sync loop
 # =========================
-SKIP_OBJECTS = ["tasks","deals", "emails", "campaigns"]
+#SKIP_OBJECTS = ["tasks","deals", "emails", "campaigns"]
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
             for obj_type in DATABASES.keys():
-                if obj_type in SKIP_OBJECTS:
-                    print(f"Skipping {obj_type} (SKIP_OBJECTS)")
-                    continue
+                #if obj_type in SKIP_OBJECTS:
+                #    print(f"Skipping {obj_type} (SKIP_OBJECTS)")
+                #    continue
 
                 if obj_type == "calls":
                     # Meetings/calls have a separate sync function
