@@ -595,7 +595,7 @@ def sync_meetings():
 # =========================
 # Continuous sync loop
 # =========================
-SKIP_OBJECTS = ["tasks","deals", "emails"]
+SKIP_OBJECTS = ["tasks","deals", "emails", "campaigns"]
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
     while True:
