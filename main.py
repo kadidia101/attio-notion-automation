@@ -496,11 +496,29 @@ def get_all_meetings():
     response.raise_for_status()
     return response.json().get("data", [])
 
-def get_call_recording(meeting_id, call_recording_id):
-    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings/{call_recording_id}"
+def get_call_recording(meeting_id, call_recording_id): 
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings/{call_recording_id}" 
+    response = requests.get(url, headers=HEADERS_ATTIO) response.raise_for_status() 
+    return response.json().get("data")
+    
+def get_call_recordings_for_meeting(meeting_id):
+    """
+    Returns a list of all call recordings for a meeting
+    """
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
-    return response.json().get("data")
+    meeting_data = response.json().get("data", {})
+
+    recordings = []
+
+    # If the meeting object includes recording IDs
+    call_recording_id = meeting_data.get("id", {}).get("call_recording_id")
+    if call_recording_id:
+        recordings.append(get_call_recording(meeting_id, call_recording_id))
+
+    return recordings
+
 
 def build_notion_properties_for_meeting(meeting, recording=None):
     properties = {}
