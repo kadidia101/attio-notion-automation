@@ -345,19 +345,27 @@ def create_notion_item(database_id, properties):
     return response.json()
 
 def find_notion_page_by_attio_id(database_id, attio_id):
-    url = f"https://api.notion.com/v1/databases/{database_id}/query"
-    payload = {
-        "filter": {
-            "property": "Attio ID",
-            "rich_text": {
-                "equals": attio_id
-            }
-        }
-    }
-    response = requests.post(url, headers=HEADERS, json=payload)
+    # First, fetch the database properties to detect type
+    url = f"https://api.notion.com/v1/databases/{database_id}"
+    response = requests.get(url, headers=HEADERS)
     response.raise_for_status()
+    props = response.json().get("properties", {})
+
+    if "Attio ID" not in props:
+        raise ValueError(f"'Attio ID' property not found in database {database_id}")
+
+    prop_type = props["Attio ID"]["type"]  # e.g., "rich_text", "title", etc.
+
+    # Build filter dynamically
+    filter_payload = {"property": "Attio ID", prop_type: {"equals": attio_id}}
+
+    url = f"https://api.notion.com/v1/databases/{database_id}/query"
+    response = requests.post(url, headers=HEADERS, json={"filter": filter_payload})
+    response.raise_for_status()
+
     results = response.json().get("results", [])
     return results[0] if results else None
+
 
 def get_attio_workspace_member_email(workspace_member_id):
     url = f"https://api.attio.com/v2/workspace_members/{workspace_member_id}"
