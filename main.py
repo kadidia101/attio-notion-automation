@@ -490,50 +490,37 @@ def sync_object(object_type):
 # Meetings-specific functions
 # =========================
 
-def get_attio_meeting(meeting_id):
-    url = f"https://api.attio.com/v2/meetings/{meeting_id}"
+def get_all_meetings():
+    url = "https://api.attio.com/v2/meetings"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
-    return response.json().get("data")
+    return response.json().get("data", [])
 
-def get_attio_call_recording(meeting_id, call_recording_id):
+def get_call_recording(meeting_id, call_recording_id):
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings/{call_recording_id}"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
     return response.json().get("data")
 
 def build_notion_properties_for_meeting(meeting, recording=None):
-    """
-    Build Notion properties for meetings using FIELD_MAPPING['calls'].
-    Handles:
-        - title
-        - rich_text (Attio ID)
-        - url (Call Link)
-        - date (Call Date from start/end)
-        - people (Participants)
-    """
     properties = {}
-    mapping = FIELD_MAPPING.get("calls", {})
+
+    mapping = FIELD_MAPPING["calls"]
 
     for slug, notion_name in mapping.items():
+        value = None
+
         if slug == "title":
-            properties[notion_name] = {"title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]}
-
-        elif slug == "meeting_id":  # Attio ID
-            meeting_id_val = meeting.get("id", {}).get("meeting_id")
-            if meeting_id_val:
-                properties[notion_name] = {"rich_text": [{"text": {"content": meeting_id_val}}]}
-
-        elif slug == "call_recording_id" and recording:  # Call Link
-            if recording.get("web_url"):
-                properties[notion_name] = {"url": recording.get("web_url")}
-
-        elif slug == "start":  # Call Date combined
+            value = meeting.get("title", "No title")
+        elif slug == "call_recording_id" and recording:
+            value = recording.get("web_url")
+        elif slug == "meeting_id":
+            value = meeting.get("id", {}).get("meeting_id")
+        elif slug == "start":
             start = meeting.get("start", {}).get("datetime")
             end = meeting.get("end", {}).get("datetime")
-            if start:
-                properties[notion_name] = {"date": {"start": start, "end": end}}
-
+            if start and end:
+                value = f"{start} → {end}"
         elif slug == "participants":
             participants = meeting.get("participants", [])
             people = []
@@ -544,6 +531,17 @@ def build_notion_properties_for_meeting(meeting, recording=None):
                     people.append({"id": notion_user_id})
             if people:
                 properties[notion_name] = {"people": people}
+            continue  # skip default processing
+
+        if value is None:
+            continue
+
+        # assign to Notion based on type in database
+        prop_type = "title" if notion_name == "Call Title" else "rich_text"
+        if prop_type == "title":
+            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
+        elif prop_type == "rich_text":
+            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
 
     return properties
 
@@ -563,48 +561,32 @@ def find_notion_page_by_meeting_id(meeting_id):
     results = response.json().get("results", [])
     return results[0] if results else None
 
-def sync_meetings(meeting_ids, skip_objects=False):
-    """
-    Sync meetings/calls to Notion.
-    meeting_ids: list of Attio meeting IDs to sync
-    skip_objects: if True, skip syncing (for testing)
-    """
-    for meeting_id in meeting_ids:
-        print(f"Processing meeting {meeting_id}...")
-        
-        # --- Fetch meeting from Attio ---
-        meeting = get_attio_meeting(meeting_id)
-        if not meeting:
-            print(f"[ERROR] Could not fetch meeting {meeting_id}")
-            continue
-        
-        # --- Fetch call recording if available ---
-        recording = None
-        recordings = meeting.get("call_recordings", [])
-        if recordings:
-            # pick the first (or adapt if multiple)
-            call_recording_id = recordings[0].get("id", {}).get("call_recording_id")
-            if call_recording_id:
-                recording = get_attio_call_recording(meeting_id, call_recording_id)
+def sync_meetings(skip_objects=False):
+    meetings = get_all_meetings()
+    print(f"Found {len(meetings)} meetings")
 
-        # --- Build Notion properties ---
+    for meeting in meetings:
+        meeting_id = meeting.get("id", {}).get("meeting_id")
+        if not meeting_id:
+            continue
+
+        if skip_objects:
+            print(f"[SKIP] Meeting {meeting_id}")
+            continue
+
+        recordings = get_call_recordings_for_meeting(meeting_id)
+        recording = recordings[0] if recordings else None
+
         properties = build_notion_properties_for_meeting(meeting, recording)
 
-        # --- Skip if testing ---
-        if skip_objects:
-            print(f"[TEST] Skipping creation/update for {meeting_id}")
-            continue
-
-        # --- Check if page exists ---
         existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
 
         if existing_page:
             update_notion_page(existing_page["id"], properties)
-            print(f"Updated meeting {meeting_id}")
+            print(f"Updated meeting: {meeting_id}")
         else:
             create_notion_item(DATABASES["calls"], properties)
-            print(f"Created meeting {meeting_id}")
-
+            print(f"Created meeting: {meeting_id}")
 
 # =========================
 # Continuous sync loop
