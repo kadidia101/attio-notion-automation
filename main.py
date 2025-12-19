@@ -589,7 +589,7 @@ def sync_meetings(skip_objects=False):
         recordings = get_call_recording(meeting_id)
         recording = recordings[0] if recordings else None
 
-        properties = build_notion_properties_for_meeting(meeting, recording)
+        properties = build_notion_properties_for_meeting(meeting)
 
         existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
 
