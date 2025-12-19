@@ -511,9 +511,10 @@ def sync_object(object_type):
     notion_props = get_notion_properties(DATABASES[object_type])
 
     for obj in objects:
-        # Extract record_id
+        # --- Extract record_id ---
         id_obj = obj.get("id", {})
         record_id = None
+
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
         elif object_type == "calls":
@@ -525,48 +526,36 @@ def sync_object(object_type):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # --- Compute hash using global FIELDS_TO_TRACK ---
-        fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
-        current_hash = compute_object_hash(obj, fields_to_track)
+        print(f"[DEBUG] Syncing {object_type} record_id={record_id}")
 
-        # --- Check existing page ---
+        # --- Everything that uses record_id must be inside this loop ---
         existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
 
-        # Get last stored hash safely
-        last_hash = None
-        if existing_page:
-            last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
-            last_hash_text = last_hash_prop.get("rich_text", [])
-            if last_hash_text:
-                last_hash = last_hash_text[0]["text"]["content"]
-
-        # Skip update if nothing changed
-        if last_hash == current_hash:
-            print(f"SKIP {object_type} {record_id}: no changes since last sync")
-            continue
-
-        # Build properties normally
+        # Example: build properties
         properties = build_notion_properties(obj, notion_props, object_type)
-        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
 
-        # Update or create
-        if existing_page:
-            update_notion_page(existing_page["id"], properties)
-            print(f"Updated {object_type}: {record_id}")
-        else:
-            create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {record_id}")
+        # Add call recordings and combined start/end if object_type == "calls"
+        if object_type == "calls":
+            # Combine start+end
+            if "start" in obj and "end" in obj and "Call Date" in notion_props:
+                start_dt = obj["start"].get("datetime")
+                end_dt = obj["end"].get("datetime")
+                print(f"[DEBUG] Raw start: {start_dt}, end: {end_dt}")
+                if start_dt:
+                    properties["Call Date"] = {"date": {"start": start_dt}}
+                    if end_dt:
+                        properties["Call Date"]["date"]["end"] = end_dt
+                print(f"[DEBUG] Call Date set: {properties.get('Call Date')}")
 
-    last_sync_time = datetime.datetime.utcnow().isoformat() + "Z"
-
-    update_notion_page(
-        page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
-        properties={
-            "Date": {"date": {"start": last_sync_time}},
-            "Summary": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
-        }
-    )
-    print(f"[DEBUG] Updated last sync timestamp on page: {last_sync_time}")
+            # Fetch call recordings
+            recordings = get_attio_call_recordings(record_id)
+            if recordings and "Call Recording Links" in notion_props:
+                urls = [r.get("web_url") for r in recordings if r.get("web_url")]
+                if urls:
+                    properties["Call Recording Links"] = {
+                        "rich_text": [{"text": {"content": "\n".join(urls)}}]
+                    }
+                print(f"[DEBUG] Call Recording Links set: {properties.get('Call Recording Links')}")
 
 
 # =========================
