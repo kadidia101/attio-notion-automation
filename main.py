@@ -506,49 +506,50 @@ def get_attio_call_recordings(meeting_id):
 
 def build_notion_properties_for_meeting(meeting, recording=None):
     """
-    Build Notion properties for a meeting using FIELD_MAPPING["calls"].
-    Handles title, rich_text, date, and people dynamically.
+    Build Notion properties dict for a meeting/call.
+    - meeting: dict from Attio API /meetings/{meeting_id}
+    - recording: optional dict from /call_recordings/{call_recording_id}
     """
-
     properties = {}
-    mapping = FIELD_MAPPING.get("calls", {})
 
-    for slug, notion_name in mapping.items():
-        # Title
-        if slug == "title" and notion_name:
-            properties[notion_name] = {
-                "title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]
-            }
-        # Attio ID (meeting_id)
-        elif slug == "meeting_id" and notion_name:
-            properties[notion_name] = {
-                "rich_text": [{"text": {"content": meeting.get("id", {}).get("meeting_id", "")}}]
-            }
-        # Call Link (recording URL)
-        elif slug == "call_recording_id" and notion_name and recording:
-            properties[notion_name] = {
-                "rich_text": [{"text": {"content": recording.get("web_url", "")}}]
-            }
-        # Call Date (combine start and end)
-        elif slug == "start" and notion_name:
-            start_dt = meeting.get("start", {}).get("datetime")
-            end_dt = meeting.get("end", {}).get("datetime")
-            if start_dt:
-                date_entry = {"start": start_dt}
-                if end_dt:
-                    date_entry["end"] = end_dt
-                properties[notion_name] = {"date": date_entry}
-        # Participants
-        elif slug == "participants" and notion_name:
-            participants = meeting.get("participants", [])
-            people = []
-            for p in participants:
-                email = p.get("email_address")
-                notion_user_id = get_notion_user_id_by_email(email)
-                if notion_user_id:
-                    people.append({"id": notion_user_id})
-            if people:
-                properties[notion_name] = {"people": people}
+    # --- Call Title ---
+    properties["Call Title"] = {
+        "title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]
+    }
+
+    # --- Attio ID (rich_text) ---
+    meeting_id = meeting.get("id", {}).get("meeting_id")
+    if meeting_id:
+        properties["Attio ID"] = {"rich_text": [{"text": {"content": meeting_id}}]}
+    else:
+        print(f"[WARNING] Meeting missing meeting_id: {meeting}")
+        return None  # skip this meeting
+
+    # --- Call Date (combine start + end) ---
+    start_dt = meeting.get("start", {}).get("datetime")
+    end_dt = meeting.get("end", {}).get("datetime")
+    if start_dt and end_dt:
+        properties["Call Date"] = {"date": {"start": start_dt, "end": end_dt}}
+    elif start_dt:
+        properties["Call Date"] = {"date": {"start": start_dt}}
+
+    # --- Participants ---
+    participants = meeting.get("participants", [])
+    people = []
+    for p in participants:
+        email = p.get("email_address")
+        notion_user_id = get_notion_user_id_by_email(email)
+        if notion_user_id:
+            people.append({"id": notion_user_id})
+    if people:
+        properties["Participants"] = {"people": people}
+
+    # --- Call recording info ---
+    if recording:
+        call_id = recording.get("id", {}).get("call_recording_id")
+        if call_id:
+            properties["Call Link"] = {"url": recording.get("web_url")}
+            properties["Status"] = {"select": {"name": recording.get("status", "Unknown")}}
 
     return properties
 
@@ -569,40 +570,50 @@ def find_notion_page_by_meeting_id(meeting_id):
     results = response.json().get("results", [])
     return results[0] if results else None
 
-def sync_meetings():
-    meetings = get_attio_meetings()
-    notion_props = get_notion_properties(DATABASES["calls"])
+def sync_meetings(skip_existing=False):
+    """
+    Sync all meetings from Attio to Notion.
+    skip_existing: if True, will skip meetings that already exist in Notion
+    """
+    meetings = get_attio_objects("meetings")
+    db_id = DATABASES["calls"]
 
     for meeting in meetings:
         meeting_id = meeting.get("id", {}).get("meeting_id")
         if not meeting_id:
-            print(f"Skipping meeting with no ID: {meeting}")
+            print(f"[SKIP] Meeting has no meeting_id, skipping: {meeting}")
             continue
 
-        # Fetch all call recordings for this meeting
-        recordings = get_attio_call_recordings(meeting_id)
-        if not recordings:
-            # No recordings, still create a page with meeting info
-            properties = build_notion_properties_for_meeting(meeting)
-            existing_page = find_notion_page_by_meeting_id(meeting_id)
-            if existing_page:
-                update_notion_page(existing_page["id"], properties)
-                print(f"Updated meeting (no recordings): {meeting_id}")
-            else:
-                create_notion_item(DATABASES["calls"], properties)
-                print(f"Created meeting (no recordings): {meeting_id}")
-        else:
-            for rec in recordings:
-                properties = build_notion_properties_for_meeting(meeting, recording=rec)
-                page_id = rec.get("id", {}).get("call_recording_id")
-                existing_page = find_notion_page_by_meeting_id(meeting_id)
-                if existing_page:
-                    update_notion_page(existing_page["id"], properties)
-                    print(f"Updated meeting recording: {page_id}")
-                else:
-                    create_notion_item(DATABASES["calls"], properties)
-                    print(f"Created meeting recording: {page_id}")
+        # --- Fetch call recording if exists ---
+        recording = None
+        call_recordings = meeting.get("call_recordings", [])
+        if call_recordings:
+            recording_id = call_recordings[0].get("id", {}).get("call_recording_id")
+            if recording_id:
+                url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings/{recording_id}"
+                try:
+                    resp = requests.get(url, headers=HEADERS_ATTIO)
+                    resp.raise_for_status()
+                    recording = resp.json().get("data")
+                except Exception as e:
+                    print(f"[WARN] Could not fetch call recording {recording_id}: {e}")
 
+        # --- Build Notion properties ---
+        properties = build_notion_properties_for_meeting(meeting, recording)
+        if not properties:
+            continue
+
+        # --- Check if page already exists ---
+        existing_page = find_notion_page_by_attio_id(db_id, meeting_id)
+        if existing_page:
+            if skip_existing:
+                print(f"[SKIP] Meeting already in Notion: {meeting_id}")
+                continue
+            update_notion_page(existing_page["id"], properties)
+            print(f"[UPDATE] Meeting {meeting_id}")
+        else:
+            create_notion_item(db_id, properties)
+            print(f"[CREATE] Meeting {meeting_id}")
 
 # =========================
 # Continuous sync loop
