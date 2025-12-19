@@ -2,7 +2,6 @@ import os
 import requests
 import time
 import datetime
-import hashlib
 import json
 import datetime
 
@@ -187,6 +186,7 @@ def extract_value(values, slug):
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
     values = obj.get("values", {})
+    
     
     mapping = FIELD_MAPPING.get(object_type, {})
 
@@ -433,11 +433,6 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def compute_object_hash(obj, fields_to_track):
-    relevant_data = {k: obj.get(k) for k in fields_to_track}
-    serialized = json.dumps(relevant_data, sort_keys=True)
-    return hashlib.md5(serialized.encode()).hexdigest()
-
 def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
@@ -454,30 +449,16 @@ def sync_object(object_type):
             print(f"WARNING: {object_type} missing record ID: {obj}")
             continue
 
-        # --- Compute hash using global FIELDS_TO_TRACK ---
-        fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
-        current_hash = compute_object_hash(obj, fields_to_track)
-
-        # --- Check existing page ---
-        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
-
-        # Get last stored hash safely
-        last_hash = None
-        if existing_page:
-            last_hash_prop = existing_page.get("properties", {}).get("Attio Hash", {})
-            last_hash_text = last_hash_prop.get("rich_text", [])
-            if last_hash_text:
-                last_hash = last_hash_text[0]["text"]["content"]
-
-        # Skip update if nothing changed
-        if last_hash == current_hash:
-            print(f"SKIP {object_type} {record_id}: no changes since last sync")
-            continue
-
         # Build properties normally
         properties = build_notion_properties(obj, notion_props, object_type)
-        properties["Attio Hash"] = {"rich_text": [{"text": {"content": current_hash}}]}
+        properties["Attio ID"] = {
+            "rich_text": [{"text": {"content": str(record_id)}}]
+        }
 
+        existing_page = find_notion_page_by_attio_id(
+            DATABASES[object_type],
+            record_id
+        )
         # Update or create
         if existing_page:
             update_notion_page(existing_page["id"], properties)
