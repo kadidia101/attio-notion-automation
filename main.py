@@ -127,23 +127,6 @@ def get_attio_objects(object_type, limit=50):
         return meetings
 
     else:
-        url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
-        payload = {"limit": limit, "offset": 0}
-        all_records = []
-
-        while True:
-            response = requests.post(url, headers=HEADERS_ATTIO, json=payload, timeout=15)
-            response.raise_for_status()
-            data = response.json().get("data", [])
-            all_records.extend(data)
-
-            if len(data) < limit:
-                break
-            payload["offset"] += limit
-
-        return all_records
-
-    else:
         # generic object query
         url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
         payload = {"limit": limit, "offset": 0}
