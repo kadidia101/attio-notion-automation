@@ -497,13 +497,17 @@ def get_all_meetings():
     return response.json().get("data", [])
 
 def get_call_recordings(meeting_id):
+    """
+    Returns a list of web_urls for all call recordings of a meeting.
+    """
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    print(f"[DEBUG] Requesting call recordings: {url}")
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
     data = response.json().get("data", [])
-    
-    # Return a list of web_url strings
-    return [rec.get("web_url") for rec in data if rec.get("web_url")]
+    urls = [rec.get("web_url") for rec in data if rec.get("web_url")]
+    print(f"[DEBUG] Found call recording URLs: {urls}")
+    return urls
 
 
 def build_notion_properties_for_meeting(meeting):
@@ -566,21 +570,17 @@ def build_notion_properties_for_meeting(meeting):
     # -------------------
     # Call Link → include all recordings
     # -------------------
-    if "call_recording_id" in mapping:
+    if "call_recording_id" in mapping:  # keep key from FIELD_MAPPING
         meeting_id = meeting.get("id", {}).get("meeting_id")
         print(f"[DEBUG] Fetching call recordings for meeting_id={meeting_id}")
-        try:
-            call_urls = get_call_recordings(meeting_id)  # returns list of web_urls
-            print(f"[DEBUG] Call recordings URLs: {call_urls}")
-            if call_urls:
-                # Combine multiple URLs into one rich_text block
-                combined_text = "\n".join(call_urls)
-                properties[mapping["call_recording_id"]] = {"rich_text": [{"text": {"content": combined_text[:2000]}}]}
-        except Exception as e:
-            print(f"[ERROR] Failed to fetch call recordings: {e}")
+        call_urls = get_call_recordings(meeting_id)
+        if call_urls:
+            combined_text = "\n".join(call_urls)
+            print(f"[DEBUG] Combined call recording URLs:\n{combined_text}")
+            properties[mapping["call_recording_id"]] = {"rich_text": [{"text": {"content": combined_text[:2000]}}]}
+        else:
+            print("[DEBUG] No call recordings found")
 
-    print(f"[DEBUG] Built properties: {properties}\n")
-    return properties
 
 def find_notion_page_by_meeting_id(meeting_id):
     """Search Notion page by meeting_id (or call_recording_id if needed)."""
