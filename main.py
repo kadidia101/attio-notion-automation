@@ -224,8 +224,28 @@ def build_notion_properties(obj, notion_props, object_type):
                 value = "Completed" if value else "Not Completed"
             properties[notion_name] = {"select": {"name": str(value)}}
         elif prop_type == "multi_select":
-            options = [v if isinstance(v, str) else str(v.get("title", v)) for v in value] if isinstance(value, list) else [str(value)]
-            properties[notion_name] = {"multi_select": [{"name": str(o)} for o in options]}
+            options = []
+        
+            # Ensure value is a list
+            values_list = value if isinstance(value, list) else [value]
+        
+            for v in values_list:
+                # For Attio-style select objects
+                if isinstance(v, dict) and "option" in v and isinstance(v["option"], dict):
+                    title = v["option"].get("title", "Unknown")
+                # Fallback for other dicts (like tasks)
+                elif isinstance(v, dict):
+                    title = v.get("title") or v.get("target_record_id") or "Unknown"
+                else:
+                    title = str(v)
+        
+                title = str(title).strip()
+                if title:
+                    options.append({"name": title})
+        
+            # Only assign if there’s something to send
+            if options:
+                properties[notion_name] = {"multi_select": options}
         elif prop_type == "date":
             properties[notion_name] = {"date": {"start": str(value)}}
         elif prop_type == "url" and str(value).startswith("http"):
@@ -263,6 +283,10 @@ def sync_object(object_type):
         properties = build_notion_properties(obj, notion_props, object_type)
 
         # --- Compute Attio Hash ---
+        if object_type == "calls":
+            print(f"[DEBUG] Fetching call recordings for meeting {record_id}")
+            obj["call_recordings"] = get_call_recordings(record_id)
+            print(f"[DEBUG] Call recordings attached to obj: {obj['call_recordings']}")
         fields_to_track = FIELDS_TO_TRACK.get(object_type, [])
         current_hash = compute_object_hash(obj, fields_to_track)
         print(f"[DEBUG] Computed Attio Hash: {current_hash}")
