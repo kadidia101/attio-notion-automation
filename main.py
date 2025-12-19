@@ -510,12 +510,10 @@ def sync_object(object_type):
     objects = get_attio_objects(object_type)
     notion_props = get_notion_properties(DATABASES[object_type])
 
-    id_obj = obj.get("id", {})
-    record_id = None
-
     for obj in objects:
         # Extract record_id
         id_obj = obj.get("id", {})
+        record_id = None
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
         elif object_type == "calls":
