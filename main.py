@@ -500,8 +500,14 @@ def get_call_recording(meeting_id):
     url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
     response = requests.get(url, headers=HEADERS_ATTIO)
     response.raise_for_status()
-    recordings = response.json().get("data", [])
-    return recordings[0] if recordings else None
+    data = response.json().get("data", [])
+    
+    if not data:
+        return None
+    
+    # For simplicity, just take the first call recording
+    return data[0].get("web_url")
+
 
 def build_notion_properties_for_meeting(meeting, recording=None):
     """
