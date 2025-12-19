@@ -108,23 +108,18 @@ def get_attio_objects(object_type, limit=50):
         response.raise_for_status()
         return response.json().get("data", [])
 
-    elif object_type == "calls":
-        url = "https://api.attio.com/v2/meetings"
-        response = requests.get(url, headers=HEADERS_ATTIO, timeout=15)
-        response.raise_for_status()
-        meetings = response.json().get("data", [])
-
-        # Fetch call recordings for each meeting
-        for m in meetings:
-            meeting_id = m.get("id", {}).get("meeting_id")
-            if meeting_id:
-                rec_url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
-                rec_resp = requests.get(rec_url, headers=HEADERS_ATTIO, timeout=15)
-                rec_resp.raise_for_status()
-                recordings = rec_resp.json().get("data", [])
-                m["call_recordings"] = [r.get("web_url") for r in recordings]
-
-        return meetings
+    elif object_type == "calls" and record_id:
+        rec_url = f"https://api.attio.com/v2/meetings/{record_id}/call_recordings"
+        try:
+            rec_resp = requests.get(rec_url, headers=HEADERS_ATTIO, timeout=15)
+            rec_resp.raise_for_status()
+            recordings = rec_resp.json().get("data", [])
+            # Extract URLs
+            obj["call_recordings"] = [r.get("web_url") for r in recordings if r.get("web_url")]
+            print(f"[DEBUG] Found {len(obj['call_recordings'])} recordings for meeting {record_id}")
+        except Exception as e:
+            print(f"[ERROR] Failed to fetch recordings for meeting {record_id}: {e}")
+            obj["call_recordings"] = []
 
     else:
         # generic object query
@@ -367,26 +362,38 @@ def build_notion_properties(obj, notion_props, object_type):
                 print(f"[DEBUG] No valid Notion users found for slug='{slug}'")
 
     if object_type == "calls":
-        print(f"[DEBUG] Processing call-specific fields for meeting: {obj.get('id')}")
+        print(f"[DEBUG] Processing call object: {obj.get('id', {})}")
+    
+        # --- Combine start + end into one Notion date property ---
+        if "start" in obj and "end" in obj and "Call Date" in notion_props:
+            start_dt = obj["start"].get("datetime")
+            end_dt = obj["end"].get("datetime")
+            print(f"[DEBUG] Raw start datetime: {start_dt}")
+            print(f"[DEBUG] Raw end datetime: {end_dt}")
+    
+            if start_dt:
+                properties["Call Date"] = {"date": {"start": start_dt}}
+                if end_dt:
+                    properties["Call Date"]["date"]["end"] = end_dt
+            print(f"[DEBUG] Call Date property to be sent to Notion: {properties.get('Call Date')}")
+    
+        else:
+            print(f"[DEBUG] Call Date skipped: missing 'start' or 'end' or 'Call Date' not in Notion properties")
+    
+        # --- Add call recordings as rich text ---
+        if "call_recordings" in obj and "Call Recording Links" in notion_props:
+            urls = obj.get("call_recordings", [])
+            print(f"[DEBUG] Raw call_recordings: {urls}")
+    
+            if urls:
+                properties["Call Recording Links"] = {
+                    "rich_text": [{"text": {"content": "\n".join(urls)}}]
+                }
+            print(f"[DEBUG] Call Recording Links property to be sent to Notion: {properties.get('Call Recording Links')}")
+    
+        else:
+            print(f"[DEBUG] Call Recording Links skipped: missing 'call_recordings' or 'Call Recording Links' not in Notion properties")
 
-        # Combine start and end datetime into one Notion date property
-        start = obj.get("start", {}).get("datetime")
-        end = obj.get("end", {}).get("datetime")
-        if start:
-            date_value = {"start": start}
-            if end:
-                date_value["end"] = end
-            if "Call Time" in notion_props:
-                properties["Call Time"] = {"date": date_value}
-                print(f"[DEBUG] Added combined Call Time: {date_value}")
-
-        # Add call recordings
-        urls = obj.get("call_recordings", [])
-        if urls and "Call Recording Links" in notion_props:
-            print(f"[DEBUG] Adding {len(urls)} call recordings to Notion")
-            properties["Call Recording Links"] = {
-                "rich_text": [{"text": {"content": "\n".join(urls)}}]
-            }
     return properties
 
 def create_notion_item(database_id, properties):
@@ -509,7 +516,7 @@ def sync_object(object_type):
         if object_type == "tasks":
             record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
         elif object_type == "calls":
-            record_id = id_obj.get("call_id") if isinstance(id_obj, dict) else str(id_obj)
+            record_id = id_obj.get("meeting_id") if isinstance(id_obj, dict) else str(id_obj)
         else:
             record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
 
