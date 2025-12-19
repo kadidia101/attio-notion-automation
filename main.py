@@ -496,7 +496,7 @@ def get_attio_call_recordings(meeting_id):
     response.raise_for_status()
     return response.json().get("data", [])
 
-def build_notion_properties_for_meeting_dynamic(meeting, recording=None):
+def build_notion_properties_for_meeting(meeting, recording=None):
     """
     Build Notion properties for a meeting using FIELD_MAPPING["calls"].
     Handles title, rich_text, date, and people dynamically.
