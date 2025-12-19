@@ -104,35 +104,42 @@ HEADERS_ATTIO = {
 def get_attio_objects(object_type, limit=50):
     if object_type == "tasks":
         url = f"https://api.attio.com/v2/tasks?limit={limit}"
-        response = requests.get(url, headers=HEADERS_ATTIO)
+        response = requests.get(url, headers=HEADERS_ATTIO, timeout=15)
         response.raise_for_status()
         return response.json().get("data", [])
 
     elif object_type == "calls":
-        # Use top-level meetings endpoint
-        url = f"https://api.attio.com/v2/meetings?limit={limit}"
+        url = "https://api.attio.com/v2/meetings"
+        response = requests.get(url, headers=HEADERS_ATTIO, timeout=15)
+        response.raise_for_status()
+        meetings = response.json().get("data", [])
+
+        # Fetch call recordings for each meeting
+        for m in meetings:
+            meeting_id = m.get("id", {}).get("meeting_id")
+            if meeting_id:
+                rec_url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+                rec_resp = requests.get(rec_url, headers=HEADERS_ATTIO, timeout=15)
+                rec_resp.raise_for_status()
+                recordings = rec_resp.json().get("data", [])
+                m["call_recordings"] = [r.get("web_url") for r in recordings]
+
+        return meetings
+
+    else:
+        url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
+        payload = {"limit": limit, "offset": 0}
         all_records = []
 
-        while url:
-            response = requests.get(url, headers=HEADERS_ATTIO)
+        while True:
+            response = requests.post(url, headers=HEADERS_ATTIO, json=payload, timeout=15)
             response.raise_for_status()
-            data = response.json()
-            meetings = data.get("data", [])
+            data = response.json().get("data", [])
+            all_records.extend(data)
 
-            for meeting in meetings:
-                meeting_id = meeting.get("id", {}).get("meeting_id")
-                if meeting_id:
-                    # fetch call recordings
-                    meeting["call_recordings"] = get_call_recordings(meeting_id)
-
-            all_records.extend(meetings)
-
-            # Pagination
-            next_cursor = data.get("pagination", {}).get("next_cursor")
-            if next_cursor:
-                url = f"https://api.attio.com/v2/meetings?limit={limit}&cursor={next_cursor}"
-            else:
-                url = None
+            if len(data) < limit:
+                break
+            payload["offset"] += limit
 
         return all_records
 
