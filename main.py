@@ -52,13 +52,13 @@ FIELD_MAPPING = {
     },
     "calls": {
         "title": "Call Title",
-        "call_recording_id": "Call ID",
-        "meeting_id": "Meeting ID",
-        "workspace_id": "Workspace ID",
-        "status": "Status",
+        "record_id": "Attio ID",
         "created_by_actor": "Created By",
         "created_at": "Created At",
-        "web_url": "URL"
+        "start": "Start",
+        "end": "End",
+        "participants": "Participants",
+        "web_url": "Call Recording Links"
     },
     "campaigns": {
         "role": "Campaign",
