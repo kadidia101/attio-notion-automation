@@ -481,31 +481,145 @@ def sync_object(object_type):
         }
     )
     print(f"[DEBUG] Updated last sync timestamp on page: {last_sync_time}")
+# =========================
+# Meetings-specific functions
+# =========================
+
+def get_attio_meetings(limit=50):
+    """Fetch all meetings."""
+    url = "https://api.attio.com/v2/meetings?limit={}".format(limit)
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+    return response.json().get("data", [])
+
+def get_attio_call_recordings(meeting_id):
+    """Fetch call recordings for a given meeting."""
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    response = requests.get(url, headers=HEADERS_ATTIO)
+    response.raise_for_status()
+    return response.json().get("data", [])
+
+def build_notion_properties_for_meeting(meeting, recording=None, notion_props=None):
+    """
+    Build Notion properties specifically for meetings + call recordings.
+    `recording` is optional, used to add recording URL, call_recording_id.
+    """
+    if notion_props is None:
+        notion_props = get_notion_properties(DATABASES["calls"])
+
+    properties = {}
+    # Meeting info
+    properties["Call Title"] = {"title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]}
+    properties["Meeting ID"] = {"rich_text": [{"text": {"content": meeting.get("id", {}).get("meeting_id")}}]}
+    properties["Workspace ID"] = {"rich_text": [{"text": {"content": meeting.get("id", {}).get("workspace_id")}}]}
+    properties["Created At"] = {"date": {"start": meeting.get("created_at")}}
+    
+    # Created by
+    creator_id = meeting.get("created_by_actor", {}).get("id")
+    if creator_id:
+        email = get_attio_workspace_member_email(creator_id)
+        notion_user_id = get_notion_user_id_by_email(email)
+        if notion_user_id:
+            properties["Created By"] = {"people": [{"id": notion_user_id}]}
+
+    # Participants
+    participants = meeting.get("participants", [])
+    people = []
+    for p in participants:
+        email = p.get("email_address")
+        notion_user_id = get_notion_user_id_by_email(email)
+        if notion_user_id:
+            people.append({"id": notion_user_id})
+    if people:
+        properties["Participants"] = {"people": people}
+
+    # Call recording info
+    if recording:
+        properties["Call ID"] = {"rich_text": [{"text": {"content": recording.get("id", {}).get("call_recording_id")}}]}
+        properties["Status"] = {"select": {"name": recording.get("status")}}
+        properties["URL"] = {"url": recording.get("web_url")}
+
+    return properties
+
+def find_notion_page_by_meeting_id(meeting_id):
+    """Search Notion page by meeting_id (or call_recording_id if needed)."""
+    url = f"https://api.notion.com/v1/databases/{DATABASES['calls']}/query"
+    payload = {
+        "filter": {
+            "property": "Meeting ID",
+            "rich_text": {
+                "equals": meeting_id
+            }
+        }
+    }
+    response = requests.post(url, headers=HEADERS, json=payload)
+    response.raise_for_status()
+    results = response.json().get("results", [])
+    return results[0] if results else None
+
+def sync_meetings():
+    meetings = get_attio_meetings()
+    notion_props = get_notion_properties(DATABASES["calls"])
+
+    for meeting in meetings:
+        meeting_id = meeting.get("id", {}).get("meeting_id")
+        if not meeting_id:
+            print(f"Skipping meeting with no ID: {meeting}")
+            continue
+
+        # Fetch all call recordings for this meeting
+        recordings = get_attio_call_recordings(meeting_id)
+        if not recordings:
+            # No recordings, still create a page with meeting info
+            properties = build_notion_properties_for_meeting(meeting, notion_props=notion_props)
+            existing_page = find_notion_page_by_meeting_id(meeting_id)
+            if existing_page:
+                update_notion_page(existing_page["id"], properties)
+                print(f"Updated meeting (no recordings): {meeting_id}")
+            else:
+                create_notion_item(DATABASES["calls"], properties)
+                print(f"Created meeting (no recordings): {meeting_id}")
+        else:
+            for rec in recordings:
+                properties = build_notion_properties_for_meeting(meeting, recording=rec, notion_props=notion_props)
+                page_id = rec.get("id", {}).get("call_recording_id")
+                existing_page = find_notion_page_by_meeting_id(meeting_id)
+                if existing_page:
+                    update_notion_page(existing_page["id"], properties)
+                    print(f"Updated meeting recording: {page_id}")
+                else:
+                    create_notion_item(DATABASES["calls"], properties)
+                    print(f"Created meeting recording: {page_id}")
 
 
 # =========================
 # Continuous sync loop
 # =========================
+SKIP_OBJECTS = ["tasks","deals", "emails"]
 def main_continuous():
     sleep_minutes = 15  # adjust interval as needed
     while True:
         print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
         try:
-            #for obj_type in DATABASES.keys():
-            #    print(f"Syncing {obj_type}...")
-            #    sync_object(obj_type)
-            #print(f"=== Sync completed at {datetime.datetime.utcnow().isoformat()} ===")
             for obj_type in DATABASES.keys():
-                if obj_type in ["calls"]:
-                    print(f"Skipping {obj_type}...")
+                if obj_type in SKIP_OBJECTS:
+                    print(f"Skipping {obj_type} (SKIP_OBJECTS)")
                     continue
+
+                if obj_type == "calls":
+                    # Meetings/calls have a separate sync function
+                    print(f"Syncing meetings/calls...")
+                    sync_meetings()
+                    continue
+
                 print(f"Syncing {obj_type}...")
                 sync_object(obj_type)
+
         except Exception as e:
-            print(f"Error during sync: {e}")
+            print(f"[ERROR] Error during sync: {e}")
 
         print(f"Sleeping for {sleep_minutes} minutes...\n")
         time.sleep(sleep_minutes * 60)
-
+        
 if __name__ == "__main__":
     main_continuous()
