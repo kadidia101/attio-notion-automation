@@ -107,7 +107,37 @@ def get_attio_objects(object_type, limit=50):
         response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
         return response.json().get("data", [])
+
+    elif object_type == "calls":
+        # Use top-level meetings endpoint
+        url = f"https://api.attio.com/v2/meetings?limit={limit}"
+        all_records = []
+
+        while url:
+            response = requests.get(url, headers=HEADERS_ATTIO)
+            response.raise_for_status()
+            data = response.json()
+            meetings = data.get("data", [])
+
+            for meeting in meetings:
+                meeting_id = meeting.get("id", {}).get("meeting_id")
+                if meeting_id:
+                    # fetch call recordings
+                    meeting["call_recordings"] = get_call_recordings(meeting_id)
+
+            all_records.extend(meetings)
+
+            # Pagination
+            next_cursor = data.get("pagination", {}).get("next_cursor")
+            if next_cursor:
+                url = f"https://api.attio.com/v2/meetings?limit={limit}&cursor={next_cursor}"
+            else:
+                url = None
+
+        return all_records
+
     else:
+        # generic object query
         url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
         payload = {"limit": limit, "offset": 0}
         all_records = []
@@ -123,6 +153,7 @@ def get_attio_objects(object_type, limit=50):
             payload["offset"] += limit
 
         return all_records
+
 
 def get_notion_properties(database_id):
     url = f"https://api.notion.com/v1/databases/{database_id}"
@@ -184,6 +215,23 @@ def extract_value(values, slug):
 
     # ---- DEFAULT ----
     return entry.get("value")
+
+def get_call_recordings(meeting_id):
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    recordings = []
+    while url:
+        response = requests.get(url, headers=HEADERS_ATTIO)
+        response.raise_for_status()
+        data = response.json()
+        for r in data.get("data", []):
+            recordings.append(r.get("web_url"))
+        # Handle pagination
+        next_cursor = data.get("pagination", {}).get("next_cursor")
+        if next_cursor:
+            url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings?cursor={next_cursor}"
+        else:
+            url = None
+    return recordings
 
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
@@ -326,7 +374,12 @@ def build_notion_properties(obj, notion_props, object_type):
             else:
                 print(f"[DEBUG] No valid Notion users found for slug='{slug}'")
 
-
+    if object_type == "calls" and "call_recordings" in obj:
+        urls = obj.get("call_recordings", [])
+        if urls and "Call Recording Links" in notion_props:
+            properties["Call Recording Links"] = {
+                "rich_text": [{"text": {"content": "\n".join(urls)}}]
+            }
     return properties
 
 def create_notion_item(database_id, properties):
