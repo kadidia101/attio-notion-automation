@@ -129,19 +129,32 @@ def get_notion_properties(database_id):
     return {k: v["type"] for k, v in data["properties"].items()}
 
 def get_call_recordings(meeting_id):
-    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    """
+    Fetch all call recordings URLs for a meeting from Attio.
+    Returns a list of strings (URLs).
+    """
     recordings = []
+    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
+    
     while url:
         response = requests.get(url, headers=HEADERS_ATTIO)
         response.raise_for_status()
         data = response.json()
+
         for r in data.get("data", []):
             web_url = r.get("web_url")
             if web_url:
                 recordings.append(web_url)
+
+        # Handle pagination
         next_cursor = data.get("pagination", {}).get("next_cursor")
-        url = f"{url}?cursor={next_cursor}" if next_cursor else None
+        if next_cursor:
+            url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings?cursor={next_cursor}"
+        else:
+            url = None
+
     return recordings
+
 
 def get_notion_user_id_by_email(email):
     if not email:
@@ -266,8 +279,11 @@ def sync_object(object_type):
 
             # Call recordings
             recordings = get_call_recordings(record_id)
-            if recordings:
-                properties["Call Recording Links"] = {"rich_text": [{"text": {"content": "\n".join(recordings)}}]}
+            if recordings and "Call Recording Links" in notion_props:
+                properties["Call Recording Links"] = {
+                    "rich_text": [{"text": {"content": "\n".join(recordings)}}]
+                }
+                print(f"[DEBUG] Call Recording Links set: {properties['Call Recording Links']}")
 
         # --- Create or update ---
         try:
