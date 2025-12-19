@@ -496,7 +496,7 @@ def get_attio_call_recordings(meeting_id):
     response.raise_for_status()
     return response.json().get("data", [])
 
-def build_notion_meeting_properties(meeting, recording=None):
+def build_notion_properties_for_meeting(meeting, recording=None):
     """
     Build Notion properties for a meeting object, including call recording info.
     """
