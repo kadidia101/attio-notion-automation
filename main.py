@@ -194,6 +194,12 @@ def build_notion_properties(obj, notion_props, object_type):
     mapping = FIELD_MAPPING.get(object_type, {})
 
     for slug, notion_name in mapping.items():
+        # --- Special case for tasks record_id ---
+        if object_type == "tasks" and slug == "record_id":
+            task_id = obj.get("id", {}).get("task_id")
+            if task_id:
+                properties[notion_name] = {"rich_text": [{"text": {"content": task_id}}]}
+            continue
         print(f"\n[DEBUG] Processing field: slug='{slug}' → notion='{notion_name}'")
     
         # First, get the raw value from top-level or 'values'
