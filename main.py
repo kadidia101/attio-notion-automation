@@ -53,8 +53,6 @@ FIELD_MAPPING = {
     "calls": {
         "title": "Call Title",
         "record_id": "Attio ID",
-        "created_by_actor": "Created By",
-        "created_at": "Created At",
         "start": "Start",
         "end": "End",
         "participants": "Participants",
@@ -85,7 +83,7 @@ FIELDS_TO_TRACK = {
     "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id", "created_by_actor", "created_at", "record_id"],
     "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
     "emails": ["email_name", "web_url", "record_id", "created_by"],
-    "calls": ["title", "call_recording_id", "meeting_id", "workspace_id", "status", "created_by_actor", "created_at", "web_url"],
+    "calls": ["title", "record_id", "start", "end", "participants", "web_url"]
 } 
 # =========================
 # Headers
