@@ -520,49 +520,61 @@ def get_call_recordings_for_meeting(meeting_id):
 
     return recordings
 
-
 def build_notion_properties_for_meeting(meeting, recording=None):
+    """
+    Build Notion properties for a meeting object using FIELD_MAPPING['calls'].
+    meeting: dict from Attio API /meetings/{meeting_id}
+    recording: dict from Attio API /meetings/{meeting_id}/call_recordings/{call_recording_id}
+    """
     properties = {}
-
     mapping = FIELD_MAPPING["calls"]
 
-    for slug, notion_name in mapping.items():
-        value = None
+    # --- Call Title ---
+    notion_field = mapping.get("title")
+    if notion_field:
+        properties[notion_field] = {"title": [{"text": {"content": meeting.get("title", "No title")[:2000]}}]}
 
-        if slug == "title":
-            value = meeting.get("title", "No title")
-        elif slug == "call_recording_id" and recording:
-            value = recording.get("web_url")
-        elif slug == "meeting_id":
-            value = meeting.get("id", {}).get("meeting_id")
-        elif slug == "start":
-            start = meeting.get("start", {}).get("datetime")
-            end = meeting.get("end", {}).get("datetime")
-            if start and end:
-                value = f"{start} → {end}"
-        elif slug == "participants":
-            participants = meeting.get("participants", [])
-            people = []
-            for p in participants:
-                email = p.get("email_address")
-                notion_user_id = get_notion_user_id_by_email(email)
-                if notion_user_id:
-                    people.append({"id": notion_user_id})
-            if people:
-                properties[notion_name] = {"people": people}
-            continue  # skip default processing
+    # --- Attio ID (meeting_id) ---
+    notion_field = mapping.get("meeting_id")
+    meeting_id = meeting.get("id", {}).get("meeting_id")
+    if notion_field and meeting_id:
+        properties[notion_field] = {"rich_text": [{"text": {"content": meeting_id}}]}
 
-        if value is None:
-            continue
+    # --- Call Date (combine start + end) ---
+    notion_field = mapping.get("start")
+    start = meeting.get("start", {}).get("datetime")
+    end = meeting.get("end", {}).get("datetime")
+    if notion_field and start:
+        properties[notion_field] = {"date": {"start": start}}
+        if end:
+            properties[notion_field]["date"]["end"] = end
 
-        # assign to Notion based on type in database
-        prop_type = "title" if notion_name == "Call Title" else "rich_text"
-        if prop_type == "title":
-            properties[notion_name] = {"title": [{"text": {"content": str(value)[:2000]}}]}
-        elif prop_type == "rich_text":
-            properties[notion_name] = {"rich_text": [{"text": {"content": str(value)}}]}
+    # --- Participants ---
+    notion_field = mapping.get("participants")
+    participants = meeting.get("participants", [])
+    people = []
+    for p in participants:
+        email = p.get("email_address")
+        if email:
+            notion_user_id = get_notion_user_id_by_email(email)
+            if notion_user_id:
+                people.append({"id": notion_user_id})
+    if notion_field and people:
+        properties[notion_field] = {"people": people}
+
+    # --- Call ID / recording ---
+    notion_field = mapping.get("call_recording_id")
+    if notion_field and recording:
+        web_url = recording.get("web_url")
+        if web_url:
+            properties[notion_field] = {"url": web_url}
+        else:
+            call_id = recording.get("id", {}).get("call_recording_id")
+            if call_id:
+                properties[notion_field] = {"rich_text": [{"text": {"content": call_id}}]}
 
     return properties
+
 
 def find_notion_page_by_meeting_id(meeting_id):
     """Search Notion page by meeting_id (or call_recording_id if needed)."""
