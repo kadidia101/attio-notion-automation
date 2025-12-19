@@ -509,6 +509,59 @@ def get_call_recordings(meeting_id):
     urls = [item.get("web_url") for item in data if item.get("web_url")]
     return urls
 
+def get_attio_meetings(limit=50, archived=False, start_after=None, start_before=None):
+    """
+    Fetch meetings with optional filters to match UI.
+    
+    archived: False → only non-archived meetings
+    start_after / start_before: ISO datetime strings
+    """
+    url = "https://api.attio.com/v2/meetings/query"
+    payload = {
+        "limit": limit,
+        "filters": []
+    }
+    
+    if not archived:
+        payload["filters"].append({
+            "property": "archived",
+            "operator": "equals",
+            "value": False
+        })
+    
+    if start_after:
+        payload["filters"].append({
+            "property": "start",
+            "operator": "after",
+            "value": start_after
+        })
+    
+    if start_before:
+        payload["filters"].append({
+            "property": "start",
+            "operator": "before",
+            "value": start_before
+        })
+    
+    all_meetings = []
+    offset = None
+    
+    while True:
+        if offset:
+            payload["offset"] = offset
+        response = requests.post(url, headers=HEADERS_ATTIO, json=payload)
+        response.raise_for_status()
+        data = response.json()
+        meetings = data.get("data", [])
+        all_meetings.extend(meetings)
+        
+        offset = data.get("pagination", {}).get("next_cursor")
+        if not offset:
+            break
+    
+    print(f"[DEBUG] Total meetings fetched: {len(all_meetings)}")
+    return all_meetings
+
 
 def build_notion_properties_for_meeting(meeting):
     """
@@ -584,32 +637,32 @@ def find_notion_page_by_meeting_id(meeting_id):
     results = response.json().get("results", [])
     return results[0] if results else None
 
-def sync_meetings(skip_objects=False):
-    meetings = get_all_meetings()
-    print(f"Found {len(meetings)} meetings")
-
+def sync_meetings():
+    print("Syncing meetings/calls...")
+    
+    # Fetch meetings from Attio using filtered query
+    meetings = get_attio_meetings(archived=False)
+    print(f"[DEBUG] Found {len(meetings)} meetings")
+    
     for meeting in meetings:
-        meeting_id = meeting.get("id", {}).get("meeting_id")
-        if not meeting_id:
-            continue
-
-        if skip_objects:
-            print(f"[SKIP] Meeting {meeting_id}")
-            continue
-
-        recordings = get_call_recordings(meeting_id)
-        recording = recordings[0] if recordings else None
-
+        print(f"[DEBUG] Processing meeting: {meeting.get('id', {}).get('meeting_id')}")
+        
+        # Build Notion properties
         properties = build_notion_properties_for_meeting(meeting)
-
-        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
-
+        print(f"[DEBUG] Built properties: {properties}")
+        
+        # Check if page exists in Notion
+        attio_id = meeting.get("id", {}).get("meeting_id")
+        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], attio_id)
+        
+        # Create or update page
         if existing_page:
             update_notion_page(existing_page["id"], properties)
-            print(f"Updated meeting: {meeting_id}")
+            print(f"Updated meeting: {attio_id}")
         else:
             create_notion_item(DATABASES["calls"], properties)
-            print(f"Created meeting: {meeting_id}")
+            print(f"Created meeting: {attio_id}")
+
 
 # =========================
 # Continuous sync loop
