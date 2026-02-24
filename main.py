@@ -3,7 +3,15 @@ import requests
 import time
 import datetime
 import json
-import datetime
+import random
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+
+from queue import Queue
+NOTION_WRITE_QUEUE = Queue()
+
+NOTION_SEMAPHORE = threading.Semaphore(1) 
 
 # =========================
 # Load secrets from environment
@@ -14,10 +22,16 @@ NOTION_TOKEN = os.environ["NOTION_TOKEN"]
 DATABASES = {
     "tasks": os.environ.get("NOTION_DB_TASKS"),
     "deals": os.environ.get("NOTION_DB_DEALS"),
-    "campaigns": os.environ.get("NOTION_DB_CAMPAIGNS"),
-    "emails": os.environ.get("NOTION_DB_EMAILS"),
-    "calls": os.environ.get("NOTION_DB_CALLS")
+    "campaigns": os.environ.get("NOTION_DB_CAMPAIGNS")
 }
+
+## Caches
+NOTION_USER_CACHE = {}
+ATTIO_MEMBER_CACHE = {}
+NOTION_SCHEMA_CACHE = {}
+NOTION_PAGE_MAP = {}   # { database_id: { attio_id: page_id } }
+
+CACHE_LOCK = threading.Lock()
 
 # =========================
 # Field mapping: Attio field -> Notion property
@@ -43,19 +57,6 @@ FIELD_MAPPING = {
         "segment": "Segment",
         "record_id": "Attio ID"
     },
-    "emails": {
-        "email_name": "Email Name",
-        "web_url": "URLs",
-        "record_id": "Attio ID",
-        "created_by": "Created By"
-    },
-    "calls": {
-        "title": "Call Title",
-        "web_url": "Call Link",
-        "meeting_id": "Attio ID",
-        "start": "Call Date",
-        "participants": "Participants"
-    },
     "campaigns": {
         "role": "Campaign",
         "status": "Status",
@@ -76,13 +77,6 @@ FIELD_MAPPING = {
         "record_id": "Attio ID"
     }
 }
-# Define fields to track per object type
-FIELDS_TO_TRACK = {
-    "tasks": ["content_plaintext", "is_completed", "deadline_at", "assignees", "linked_records", "record_id", "created_by_actor", "created_at", "record_id"],
-    "deals": ["name", "stage", "value", "created_at", "web_url", "owner", "segment", "record_id"],
-    "emails": ["email_name", "web_url", "record_id", "created_by"],
-    "calls": ["title", "call_recording_id", "meeting_id", "workspace_id", "status", "created_by_actor", "created_at", "web_url"],
-} 
 # =========================
 # Headers
 # =========================
@@ -99,12 +93,25 @@ HEADERS_ATTIO = {
 # Helper functions
 # =========================
 
-def get_attio_objects(object_type, limit=50):
+def get_attio_objects(object_type, limit=200):
     if object_type == "tasks":
-        url = f"https://api.attio.com/v2/tasks?limit={limit}"
-        response = requests.get(url, headers=HEADERS_ATTIO)
-        response.raise_for_status()
-        return response.json().get("data", [])
+        all_tasks = []
+        offset = 0
+
+        while True:
+            url = f"https://api.attio.com/v2/tasks?limit={limit}&offset={offset}"
+            resp = requests.get(url, headers=HEADERS_ATTIO, timeout=60)
+            resp.raise_for_status()
+
+            batch = resp.json().get("data", [])
+            all_tasks.extend(batch)
+
+            if len(batch) < limit:
+                break
+
+            offset += limit
+
+        return all_tasks
     else:
         url = f"https://api.attio.com/v2/objects/{object_type}/records/query"
         payload = {"limit": limit, "offset": 0}
@@ -122,13 +129,19 @@ def get_attio_objects(object_type, limit=50):
 
         return all_records
 
+    
 def get_notion_properties(database_id):
+    if database_id in NOTION_SCHEMA_CACHE:
+        return NOTION_SCHEMA_CACHE[database_id]
+
     url = f"https://api.notion.com/v1/databases/{database_id}"
     response = requests.get(url, headers=HEADERS)
     response.raise_for_status()
-    data = response.json()
-    return {k: v["type"] for k, v in data["properties"].items()}
-    
+
+    props = {k: v["type"] for k, v in response.json()["properties"].items()}
+    NOTION_SCHEMA_CACHE[database_id] = props
+    return props
+
 def get_attio_attribute_option_map(object_type):
     """
     Returns:
@@ -183,6 +196,144 @@ def extract_value(values, slug):
 
     # ---- DEFAULT ----
     return entry.get("value")
+
+def notion_request(method, url, headers=None, json=None):
+    for attempt in range(5):
+        with NOTION_SEMAPHORE:
+            response = requests.request(
+                method,
+                url,
+                headers=headers,
+                json=json
+            )
+
+        if response.status_code != 429:
+            response.raise_for_status()
+            return response
+
+        wait = (2 ** attempt) + random.random()
+        print(f"[WARN] Notion 429 — retrying in {wait:.2f}s")
+        time.sleep(wait)
+
+    raise Exception("Notion rate limit exceeded after retries")
+
+def load_existing_notion_pages(database_id, attio_id_prop="Record ID"):
+    pages_by_attio_id = {}
+    has_more = True
+    cursor = None
+
+    while has_more:
+        payload = {"page_size": 100}
+        if cursor:
+            payload["start_cursor"] = cursor
+
+        res = notion_request(
+            "POST",
+            f"https://api.notion.com/v1/databases/{database_id}/query",
+            headers=NOTION_HEADERS,
+            json=payload
+        ).json()
+
+        for page in res["results"]:
+            props = page["properties"]
+            if attio_id_prop in props and props[attio_id_prop]["rich_text"]:
+                attio_id = props[attio_id_prop]["rich_text"][0]["text"]["content"]
+                pages_by_attio_id[attio_id] = page
+
+        has_more = res["has_more"]
+        cursor = res.get("next_cursor")
+
+    print(f"[DEBUG] Cached {len(pages_by_attio_id)} existing Notion pages")
+    return pages_by_attio_id
+
+def safe_update_page(page_id, properties):
+    for attempt in range(5):
+        try:
+            with NOTION_SEMAPHORE:
+                response = requests.patch(
+                    f"https://api.notion.com/v1/pages/{page_id}",
+                    headers=HEADERS,
+                    json={"properties": properties},
+                    timeout=120  # add timeout to avoid hanging
+                )
+
+            if response.status_code == 429:  # rate limit
+                wait = (2 ** attempt) + random.random()
+                print(f"[WARN] Notion 429 — retrying in {wait:.2f}s")
+                time.sleep(wait)
+                continue
+            elif response.status_code >= 500:  # server error / 504
+                wait = (2 ** attempt) + random.random()
+                print(f"[WARN] Notion 5xx — retrying in {wait:.2f}s")
+                time.sleep(wait)
+                continue
+
+            response.raise_for_status()
+            return response.json()
+
+        except requests.exceptions.RequestException as e:
+            print(f"[WARN] Notion request failed: {e}")
+            time.sleep((2 ** attempt) + random.random())
+
+    raise Exception(f"Notion update failed for page {page_id} after retries")
+
+
+def safe_create_page(database_id, properties):
+    for attempt in range(5):
+        try:
+            with NOTION_SEMAPHORE:
+                response = requests.post(
+                    "https://api.notion.com/v1/pages",
+                    headers=HEADERS,
+                    json={"parent": {"database_id": database_id}, "properties": properties},
+                    timeout=30
+                )
+
+            if response.status_code == 429:
+                wait = (2 ** attempt) + random.random()
+                print(f"[WARN] Notion 429 — retrying in {wait:.2f}s")
+                time.sleep(wait)
+                continue
+            elif response.status_code >= 500:
+                wait = (2 ** attempt) + random.random()
+                print(f"[WARN] Notion 5xx — retrying in {wait:.2f}s")
+                time.sleep(wait)
+                continue
+
+            response.raise_for_status()
+            return response.json()
+
+        except requests.exceptions.RequestException as e:
+            print(f"[WARN] Notion create failed: {e}")
+            time.sleep((2 ** attempt) + random.random())
+
+    raise Exception(f"Notion create failed for database {database_id} after retries")
+
+def safe_notion_request(method, url, headers=None, json=None, retries=5, backoff=2):
+    for attempt in range(retries):
+        try:
+            with NOTION_SEMAPHORE:  # ensure only 1 concurrent Notion request if needed
+                response = requests.request(method, url, headers=headers, json=json, timeout=60)
+            
+            if response.status_code == 429:  # rate limit
+                wait = (2 ** attempt) + random.random()
+                print(f"[WARN] Notion 429 — retrying in {wait:.2f}s")
+                time.sleep(wait)
+                continue
+            
+            response.raise_for_status()
+            return response
+
+        except requests.exceptions.ReadTimeout:
+            wait = backoff * (attempt + 1)
+            print(f"[WARN] Notion request timed out, retrying in {wait}s (attempt {attempt+1})")
+            time.sleep(wait)
+            continue
+        except requests.exceptions.RequestException as e:
+            print(f"[ERROR] Notion request failed: {e}")
+            if attempt == retries - 1:
+                raise e
+            time.sleep(backoff * (attempt + 1))
 
 def build_notion_properties(obj, notion_props, object_type):
     properties = {}
@@ -344,42 +495,30 @@ def create_notion_item(database_id, properties):
     response.raise_for_status()
     return response.json()
 
-def find_notion_page_by_attio_id(database_id, attio_id):
-    # First, fetch the database properties to detect type
-    url = f"https://api.notion.com/v1/databases/{database_id}"
-    response = requests.get(url, headers=HEADERS)
-    response.raise_for_status()
-    props = response.json().get("properties", {})
-
-    if "Attio ID" not in props:
-        raise ValueError(f"'Attio ID' property not found in database {database_id}")
-
-    prop_type = props["Attio ID"]["type"]  # e.g., "rich_text", "title", etc.
-
-    # Build filter dynamically
-    filter_payload = {"property": "Attio ID", prop_type: {"equals": attio_id}}
-
-    url = f"https://api.notion.com/v1/databases/{database_id}/query"
-    response = requests.post(url, headers=HEADERS, json={"filter": filter_payload})
-    response.raise_for_status()
-
-    results = response.json().get("results", [])
-    return results[0] if results else None
-
 
 def get_attio_workspace_member_email(workspace_member_id):
+    if workspace_member_id in ATTIO_MEMBER_CACHE:
+        return ATTIO_MEMBER_CACHE[workspace_member_id]
+
     url = f"https://api.attio.com/v2/workspace_members/{workspace_member_id}"
     response = requests.get(url, headers=HEADERS_ATTIO)
+
     if response.status_code != 200:
-        print(f"[ERROR] Could not fetch workspace member {workspace_member_id}: {response.text}")
+        ATTIO_MEMBER_CACHE[workspace_member_id] = None
         return None
-    data = response.json().get("data", {})
-    return data.get("email_address")
+
+    email = response.json().get("data", {}).get("email_address")
+    ATTIO_MEMBER_CACHE[workspace_member_id] = email
+    return email
+
 
 
 def get_notion_user_id_by_email(email):
     if not email:
         return None
+
+    if email in NOTION_USER_CACHE:
+        return NOTION_USER_CACHE[email]
 
     url = "https://api.notion.com/v1/users"
     response = requests.get(url, headers=HEADERS)
@@ -388,9 +527,12 @@ def get_notion_user_id_by_email(email):
     for user in response.json().get("results", []):
         person = user.get("person")
         if person and person.get("email") == email:
+            NOTION_USER_CACHE[email] = user["id"]
             return user["id"]
 
+    NOTION_USER_CACHE[email] = None
     return None
+
     
 def extract_workspace_member_ids(obj, slug):
     ids = []
@@ -447,45 +589,179 @@ def update_notion_page(page_id, properties):
     response.raise_for_status()
     return response.json()
 
-def sync_object(object_type):
-    objects = get_attio_objects(object_type)
-    notion_props = get_notion_properties(DATABASES[object_type])
+def preload_notion_pages(database_id, id_property="Attio ID"):
+    """
+    Fetch all existing Notion pages for a database and store in NOTION_PAGE_MAP.
+    Maps Attio ID → Notion page ID.
+    """
+    print(f"[INFO] Preloading Notion pages for database {database_id}")
+    NOTION_PAGE_MAP[database_id] = {}
 
-    for obj in objects:
-        # Extract record_id
-        id_obj = obj.get("id", {})
-        if object_type == "tasks":
-            record_id = id_obj.get("task_id") if isinstance(id_obj, dict) else str(id_obj)
-        else:
-            record_id = id_obj.get("record_id") if isinstance(id_obj, dict) else str(id_obj)
+    cursor = None
+    while True:
+        payload = {"page_size": 100}
+        if cursor:
+            payload["start_cursor"] = cursor
 
-        if not record_id:
-            print(f"WARNING: {object_type} missing record ID: {obj}")
-            continue
+        response = requests.post(
+            f"https://api.notion.com/v1/databases/{database_id}/query",
+            headers=HEADERS,
+            json=payload
+        )
+        response.raise_for_status()
+        data = response.json()
 
-        # --- Build properties ---
-        properties = build_notion_properties(obj, notion_props, object_type)
-        
-        # --- Check existing page ---
-        existing_page = find_notion_page_by_attio_id(DATABASES[object_type], record_id)
-        # Update or create
-        if existing_page:
-            update_notion_page(existing_page["id"], properties)
-            print(f"Updated {object_type}: {record_id}")
-        else:
-            create_notion_item(DATABASES[object_type], properties)
-            print(f"Created {object_type}: {record_id}")
+        for page in data["results"]:
+            prop = page["properties"].get(id_property)
+            if prop and prop.get("rich_text"):
+                value = prop["rich_text"][0]["text"]["content"].strip()
+                NOTION_PAGE_MAP[database_id][value] = page["id"]
 
-    last_sync_time = datetime.datetime.utcnow().isoformat() + "Z"
+        if not data.get("has_more"):
+            break
+        cursor = data.get("next_cursor")
 
-    update_notion_page(
-        page_id = "2c494200236a802e9c0ed08ca06a8994",  # <- paste the page ID you copied here
-        properties={
-            "Date": {"date": {"start": last_sync_time}},
-            "Summary": {"rich_text": [{"text": {"content": f"{len(objects)} items synced"}}]}
-        }
+    print(f"[INFO] Loaded {len(NOTION_PAGE_MAP[database_id])} existing pages")
+
+
+def find_notion_page_by_attio_id(database_id, attio_id):
+    if database_id not in NOTION_PAGE_MAP:
+        preload_notion_pages(database_id, id_property="Attio ID")
+    page_id = NOTION_PAGE_MAP[database_id].get(attio_id)
+    if page_id:
+        return {"id": page_id}
+    return None
+
+
+def process_single_record(obj, object_type, notion_props, database_id):
+    id_obj = obj.get("id", {})
+    record_id = (
+        id_obj.get("task_id")
+        if object_type == "tasks"
+        else id_obj.get("record_id")
     )
-    print(f"[DEBUG] Updated last sync timestamp on page: {last_sync_time}")
+
+    if not record_id:
+        return
+
+    properties = build_notion_properties(obj, notion_props, object_type)
+
+    page_id = NOTION_PAGE_MAP[database_id].get(record_id)
+
+    if page_id:
+        update_notion_page(page_id, properties)
+        print(f"Updated {object_type}: {record_id}")
+    else:
+        page = create_notion_item(database_id, properties)
+        NOTION_PAGE_MAP[database_id][record_id] = page["id"]
+        print(f"Created {object_type}: {record_id}")
+
+
+# -------------------- Lock helpers --------------------
+RECORD_LOCKS = {}
+LOCKS_LOCK = threading.Lock()
+
+def get_record_lock(record_id):
+    with LOCKS_LOCK:
+        if record_id not in RECORD_LOCKS:
+            RECORD_LOCKS[record_id] = threading.Lock()
+        return RECORD_LOCKS[record_id]
+
+# -------------------- Single object processing --------------------
+
+def notion_writer():
+    while True:
+        item = NOTION_WRITE_QUEUE.get()
+        if item is None:
+            break
+
+        action = item["action"]
+
+        try:
+            if action == "update":
+                update_notion_page(item["page_id"], item["properties"])
+            elif action == "create":
+                page = create_notion_item(item["database_id"], item["properties"])
+                NOTION_PAGE_MAP[item["database_id"]][item["record_id"]] = page["id"]
+        except Exception as e:
+            print(f"[ERROR] Notion write failed: {e}")
+        finally:
+            time.sleep(0.4)  # ← critical
+            NOTION_WRITE_QUEUE.task_done()
+
+def process_single_object(obj, object_type, notion_props, database_id):
+    id_obj = obj.get("id", {})
+    record_id = (
+        id_obj.get("task_id") if object_type == "tasks" else id_obj.get("record_id")
+    )
+
+    if not record_id:
+        print(f"[WARN] {object_type} missing record ID")
+        return
+
+    # Build properties
+    properties = build_notion_properties(obj, notion_props, object_type)
+
+    # Check if page already exists in Notion
+    existing_page = find_notion_page_by_attio_id(database_id, record_id)
+
+    try:
+        if existing_page:
+            safe_notion_request(
+                "PATCH",
+                f"https://api.notion.com/v1/pages/{existing_page['id']}",
+                headers=HEADERS,
+                json={"properties": properties}
+            )
+            print(f"[UPDATED] {object_type}: {record_id}")
+        else:
+            resp = safe_notion_request(
+                "POST",
+                "https://api.notion.com/v1/pages",
+                headers=HEADERS,
+                json={
+                    "parent": {"database_id": database_id},
+                    "properties": properties
+                }
+            )
+            page_id = resp.json()["id"]
+            NOTION_PAGE_MAP[database_id][record_id] = page_id
+            print(f"[CREATED] {object_type}: {record_id}")
+
+    except Exception as e:
+        print(f"[ERROR] {object_type} record failed: {record_id} → {e}")
+
+def sync_object(object_type):
+    start_time = time.time()
+    print(f"[INFO] Starting sync for {object_type}")
+
+    # Fetch Attio objects
+    objects = get_attio_objects(object_type)
+    database_id = DATABASES[object_type]
+    notion_props = get_notion_properties(database_id)
+
+    print(f"[INFO] {object_type}: fetched {len(objects)} objects")
+
+    # Preload Notion pages for this database
+    if database_id not in NOTION_PAGE_MAP:
+        preload_notion_pages(database_id, id_property="Attio ID")
+
+    # Parallel processing of individual records
+    max_workers = min(5, len(objects)) or 1
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [
+            executor.submit(process_single_object, obj, object_type, notion_props, database_id)
+            for obj in objects
+        ]
+        for future in as_completed(futures):
+            try:
+                future.result()
+            except Exception as e:
+                print(f"[ERROR] {object_type} record failed during execution → {e}")
+
+    elapsed = round(time.time() - start_time, 2)
+    print(f"[DONE] {object_type} sync completed in {elapsed}s")
+
 # =========================
 # Meetings-specific functions
 # =========================
@@ -496,149 +772,44 @@ def get_all_meetings():
     response.raise_for_status()
     return response.json().get("data", [])
 
-def get_call_recordings(meeting_id):
-    """
-    Returns a list of call recording URLs for a meeting.
-    """
-    url = f"https://api.attio.com/v2/meetings/{meeting_id}/call_recordings"
-    print(f"[DEBUG] Requesting call recordings: {url}")
-    response = requests.get(url, headers=HEADERS_ATTIO)
-    response.raise_for_status()
-    data = response.json().get("data", [])
-    
-    urls = [item.get("web_url") for item in data if item.get("web_url")]
-    return urls
-
-
-def build_notion_properties_for_meeting(meeting):
-    """
-    Builds Notion properties for a meeting based on FIELD_MAPPING for 'calls'.
-    Combines start and end into one date property 'Call Date'.
-    Handles multiple participants as Notion people.
-    Uses the meeting URL as the Call Link.
-    """
-    mapping = FIELD_MAPPING.get("calls", {})
-    properties = {}
-
-    # --- Call Title ---
-    if "title" in mapping:
-        title = meeting.get("title", "No title")[:2000]
-        print(f"[DEBUG] Call Title: {title}")
-        properties[mapping["title"]] = {"title": [{"text": {"content": title}}]}
-
-    # --- Attio Meeting ID ---
-    if "meeting_id" in mapping:
-        meeting_id = meeting.get("id", {}).get("meeting_id")
-        print(f"[DEBUG] Attio Meeting ID: {meeting_id}")
-        properties[mapping["meeting_id"]] = {"rich_text": [{"text": {"content": meeting_id}}]}
-
-    # --- Call Date (combine start and end) ---
-    if "start" in mapping:
-        start_dt = meeting.get("start", {}).get("datetime")
-        end_dt = meeting.get("end", {}).get("datetime")
-        print(f"[DEBUG] Call Start: {start_dt}, End: {end_dt}")
-        if start_dt:
-            date_obj = {"start": start_dt}
-            if end_dt:
-                date_obj["end"] = end_dt
-            properties[mapping["start"]] = {"date": date_obj}
-
-    # --- Participants → Notion people ---
-    if "participants" in mapping:
-        participants = meeting.get("participants", [])
-        print(f"[DEBUG] Participants raw data: {participants}")
-        people = []
-        for p in participants:
-            email = p.get("email_address")
-            notion_user_id = get_notion_user_id_by_email(email)
-            print(f"[DEBUG] Participant email={email}, Notion user_id={notion_user_id}")
-            if notion_user_id:
-                people.append({"id": notion_user_id})
-        if people:
-            properties[mapping["participants"]] = {"people": people}
-
-    # --- Call Link → use meeting URL as fallback ---
-    if "call_recording_id" in mapping:
-        web_url = meeting.get("web_url")
-        print(f"[DEBUG] Meeting URL for Call Link: {web_url}")
-        if web_url:
-            properties[mapping["call_recording_id"]] = {"url": web_url}
-
-    print(f"[DEBUG] Built properties: {properties}")
-    return properties
-
-
-def find_notion_page_by_meeting_id(meeting_id):
-    """Search Notion page by meeting_id (or call_recording_id if needed)."""
-    url = f"https://api.notion.com/v1/databases/{DATABASES['calls']}/query"
-    payload = {
-        "filter": {
-            "property": "Meeting ID",
-            "rich_text": {
-                "equals": meeting_id
-            }
-        }
-    }
-    response = requests.post(url, headers=HEADERS, json=payload)
-    response.raise_for_status()
-    results = response.json().get("results", [])
-    return results[0] if results else None
-
-def sync_meetings(skip_objects=False):
-    meetings = get_all_meetings()
-    print(f"Found {len(meetings)} meetings")
-
-    for meeting in meetings:
-        meeting_id = meeting.get("id", {}).get("meeting_id")
-        if not meeting_id:
-            continue
-
-        if skip_objects:
-            print(f"[SKIP] Meeting {meeting_id}")
-            continue
-
-        recordings = get_call_recordings(meeting_id)
-        recording = recordings[0] if recordings else None
-
-        properties = build_notion_properties_for_meeting(meeting)
-
-        existing_page = find_notion_page_by_attio_id(DATABASES["calls"], meeting_id)
-
-        if existing_page:
-            update_notion_page(existing_page["id"], properties)
-            print(f"Updated meeting: {meeting_id}")
-        else:
-            create_notion_item(DATABASES["calls"], properties)
-            print(f"Created meeting: {meeting_id}")
-
 # =========================
-# Continuous sync loop
+# Parallel sync loop
 # =========================
-#SKIP_OBJECTS = ["tasks","deals", "emails", "campaigns"]
-def main_continuous():
-    sleep_minutes = 15  # adjust interval as needed
-    while True:
-        print(f"\n=== Starting sync at {datetime.datetime.utcnow().isoformat()} ===")
-        try:
-            for obj_type in DATABASES.keys():
-                #if obj_type in SKIP_OBJECTS:
-                #    print(f"Skipping {obj_type} (SKIP_OBJECTS)")
-                #    continue
 
-                if obj_type == "calls":
-                    # Meetings/calls have a separate sync function
-                    print(f"Syncing meetings/calls...")
-                    sync_meetings()
-                    continue
+def sync_all_types():
+    object_types = list(DATABASES.keys())
 
-                print(f"Syncing {obj_type}...")
-                sync_object(obj_type)
+    # Use ThreadPoolExecutor to run multiple syncs in parallel
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(object_types)) as executor:
+        futures = {}
+        for obj_type in object_types:
+            futures[executor.submit(sync_object, obj_type)] = obj_type
 
-        except Exception as e:
-            print(f"[ERROR] Error during sync: {e}")
+        for future in concurrent.futures.as_completed(futures):
+            obj_type = futures[future]
+            try:
+                future.result()
+                print(f"[DONE] {obj_type} sync completed")
+            except Exception as e:
+                print(f"[ERROR] {obj_type} sync failed: {e}")
 
-        print(f"Sleeping for {sleep_minutes} minutes...\n")
-        time.sleep(sleep_minutes * 60)
-        
-if __name__ == "__main__":
-    main_continuous()
+def lambda_handler(event, context):
+    print("[INFO] Lambda sync started")
+
+    # Only syncing tasks + deals for now
+    object_types = ["tasks", "deals"]
+
+    # ThreadPoolExecutor to run multiple object types in parallel
+    with ThreadPoolExecutor(max_workers=len(object_types)) as executor:
+        futures = {executor.submit(sync_object, obj_type): obj_type for obj_type in object_types}
+
+        for future in as_completed(futures):
+            obj_type = futures[future]
+            try:
+                future.result()
+                print(f"[DONE] {obj_type} sync completed")
+            except Exception as e:
+                print(f"[ERROR] {obj_type} sync failed: {e}")
+
+    print("[INFO] Lambda sync completed")
+    return {"statusCode": 200, "body": "Sync completed"}
